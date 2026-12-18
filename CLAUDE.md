@@ -27,6 +27,7 @@ Camera-first scoring from a single phone (25-35 degrees off the board normal, 0.
   - PWA manifest and icons. Script tags carry ?v=N: bump N on every change so phones do not run stale code.
 - Test mode V1 (web/testmode.js): developer test run, 173 targets in the roadmap's blocks, one-tap Correct/Fix per dart, "Camera missed a dart", "Not a dart" (target re-queued), report per block (accuracy, missed, phantom, silent errors); stands in for the game via the same interface, no miss filling; test darts keep all images; report goes into the export's session.json. Progress survives a refresh (localStorage).
 - Games V2: rules in web/games.js (pure, `node web/test_games.js`): Around the World, 501/301 (double out/in, bust restores the turn, checkout suggestions), Cricket (standard and cut-throat), Killer (numbers dealt at start and stored in S.nums, lives, knocked-out players skipped), Shanghai, Halve-it, Bob's 27 (round games end on the last Next player). index.html renders any game from GAMES[id]: setup game picker and options, aim card, quick buttons, "Enter a dart" pad, player cards, TV view, win sheet. Setup choices saved in localStorage.
+- Fine-tune loop: training/sessions_to_yolo.py turns exported session zips into a YOLO set (split by session; ids in frozen_test_sessions.txt are test only; a corrected model dart whose Fix tap is > 20 mm from the model is listed for review and its turn dropped; only labelExact labels used). Notebook Phase 3 (cells in phase3_cells.py) trains on DeepDarts + own sessions, compares current vs fine-tuned on the frozen sessions (eval_model.run_eval_dir), exports darts_ft_V{n}.onnx. Python tests: 10 pass (pandas import is lazy because Windows Application Control blocks its DLL on Ryan's PC).
 - Live game auto-saved to localStorage (darts-live) on every render and restored after a reload (12 h limit); finished games go to darts-history (upsert by gameId, so Undo after a win removes it), shown as "Recent games" with win counts on the setup screen. gameId is Date.now() at start.
 - Pages deploy: two early runs failed with a transient "No artifacts named github-pages"; actions bumped to checkout@v5 / upload-pages-artifact@v4.
 - Tracker re-baselines after 4 'blocked' settles in a row (lasting light or scene change).
@@ -35,7 +36,7 @@ Camera-first scoring from a single phone (25-35 degrees off the board normal, 0.
 
 ## Next
 1. Ryan tries the live app on the phone: calibrate, throw a few, export a session.
-2. Run the Colab notebook for the baseline; load darts_phase1.onnx on the camera screen. Target gates are in the roadmap doc.
+2. Run the Colab notebook for the baseline; load darts_phase1.onnx on the camera screen. Target gates are in the roadmap doc. After the first developer test run, put its session id in MyDrive/darts/frozen_test_sessions.txt, then use Phase 3 to fine-tune.
 3. Developer test run with the model loaded, then tune tracker thresholds from the exported diag values.
 4. More games if wanted; TV casting (second screen showing the TV view); stats across games.
 

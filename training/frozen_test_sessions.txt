@@ -1,0 +1,2 @@
+# Session ids that are only ever used as test data (never trained on).
+# Add the first developer test run here, e.g. 20261220-191500
