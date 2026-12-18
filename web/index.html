@@ -114,6 +114,10 @@ h1,h2,h3{margin:0;font-family:var(--display);font-weight:800;letter-spacing:.02e
 .lives{margin-top:6px;font-size:22px;color:var(--accent);letter-spacing:2px}
 .lives span{color:var(--line)}
 .pl.out,.tvrow.out{opacity:.45}
+.hist{display:grid;gap:6px}
+.hist div{display:grid;grid-template-columns:1fr auto;gap:0 8px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.hist span{color:var(--mute);font-size:13px}.hist b{font:800 18px var(--display);text-transform:uppercase;grid-row:span 2;align-self:center}
+.hist small{color:var(--mute);font-size:12px}
 .chip.bust{border:1px solid var(--accent);background:rgba(255,90,79,.16);color:#ffd2cf}
 .rule.sub{color:var(--ink)!important;font-weight:600;font-size:16px!important;margin-top:4px}
 .tvrow .bigscore{font-size:min(5vw,8vh);margin:0}
@@ -160,7 +164,7 @@ body.tv #app{max-width:none;padding:16px 3vw}
 .tvbar .btn{flex:1 1 90px;min-height:52px}
 </style>
 
-<script src="games.js?v=8"></script>
+<script src="games.js?v=9"></script>
 <script>
 /* ============================================================
    Darts games app, V2: game rules live in games.js (DartsGames)
@@ -191,7 +195,35 @@ function whoThrew(idx){return replay(idx).cur} // player who threw the dart at l
 function commit(){
   const r=replay();
   if(r.winnerIdx!==null){S.log=S.log.slice(0,r.winnerIdx+1)}
+  if(S.screen==='game')recordResult(r);
   render();
+}
+/* ---------- saving: the live game survives a reload, finished games go to the history ---------- */
+const LIVE='darts-live',HIST='darts-history';
+function saveLive(){
+  try{
+    if(S.screen==='game')localStorage.setItem(LIVE,JSON.stringify({game:S.game,opts:S.opts,nums:S.nums,names:S.names,log:S.log,gameId:S.gameId,saved:Date.now()}));
+    else localStorage.removeItem(LIVE);
+  }catch(e){}
+}
+function loadHist(){try{const h=JSON.parse(localStorage.getItem(HIST)||'[]');return Array.isArray(h)?h:[]}catch(e){return []}}
+function recordResult(r){ // upsert by gameId, so Undo after a win takes the result back out
+  let h=loadHist().filter(x=>x.gameId!==S.gameId);
+  if(r.winner!==null){
+    const G=GM();
+    h.unshift({gameId:S.gameId,t:Date.now(),game:S.game,gameName:G.name,rule:G.rule(curOpt()),names:S.names.slice(),winner:S.names[r.winner],line:G.winLine(r.st,r.winner),
+      darts:r.ps.map(p=>p.darts||0)});
+  }
+  try{localStorage.setItem(HIST,JSON.stringify(h.slice(0,200)))}catch(e){}
+}
+function historyCard(){
+  const h=loadHist();if(!h.length)return '';
+  const wins={};h.forEach(x=>{wins[x.winner]=(wins[x.winner]||0)+1});
+  const top=Object.entries(wins).sort((a,b)=>b[1]-a[1]).slice(0,6).map(([n,w])=>`<b>${esc(n)}</b> ${w}`).join(' · ');
+  const when=t=>{const d=new Date(t);return d.toLocaleDateString(undefined,{day:'numeric',month:'short'})};
+  return `<div class="card"><h2>Recent games</h2><p style="margin:0 0 8px;color:var(--mute)">Wins: ${top}</p>
+    <div class="hist">${h.slice(0,8).map(x=>`<div><span>${when(x.t)} · ${esc(x.gameName)}</span><b>${esc(x.winner)}</b><small>${esc(x.line)} · ${x.names.length} ${x.names.length===1?'player':'players'}</small></div>`).join('')}</div>
+    <div class="actions"><button class="btn small ghost" data-a="clearhist">${S.ui.histArmed?'Tap again to clear':'Clear history'}</button></div></div>`;
 }
 function submitDart(d){ // returns the log index of the dart, or -1 if it was not taken
   if(S.screen!=='game')return -1;
@@ -297,7 +329,8 @@ function setupView(){
     <div class="card"><h2>House rules</h2>${opts}</div>
     <div class="startbar"><button class="btn primary" data-a="start" ${n<g.min?'disabled':''}>${n<g.min?`${esc(g.name)} needs ${g.min} players`:'Start game'}</button>
       <button class="btn" data-a="cam" style="width:100%;margin-top:8px">Set up camera scoring</button>
-      <button class="btn ghost" data-a="testrun" style="width:100%;margin-top:8px">Developer test run (about 170 darts)</button></div>`;
+      <button class="btn ghost" data-a="testrun" style="width:100%;margin-top:8px">Developer test run (about 170 darts)</button></div>
+    ${historyCard()}`;
 }
 function turnChips(r){
   let h='';
@@ -412,6 +445,7 @@ function render(){
   const y=window.scrollY;
   document.body.classList.toggle('tv',S.screen==='game'&&S.ui.tv);
   $app.innerHTML=S.screen==='setup'?setupView():(S.ui.tv?tvView():gameView());
+  saveLive();
   window.scrollTo(0,y);
   try{window.claude?.hot?.snapshot?.(()=>S)}catch(e){}
 }
@@ -441,7 +475,7 @@ function act(a,ds){
       S.names=S.names.map((x,i)=>x.trim()||'Player '+(i+1));saveNames();
       if(S.names.length<GM().min){toast(GM().name+' needs '+GM().min+' players.');return}
       S.nums=S.game==='killer'?DartsGames.GAMES.killer.deal(S.names.length):null;
-      S.screen='game';S.gameId++;S.log=[];S.ui=Object.assign(DEFAULTS().ui,{board:S.ui.board});break;
+      S.screen='game';S.gameId=Date.now();S.log=[];S.ui=Object.assign(DEFAULTS().ui,{board:S.ui.board});break;
     case 'dart':submitDart({num:+ds.n,mult:+ds.m});return;
     case 'next':{const r=replay();if(r.winner===null){S.log.push({t:'n'});}break}
     case 'undo':if(S.log.length){if(S.log[S.log.length-1].t==='d')emit('undo',S.log.length-1);S.log.pop();S.ui.winDismissed=false}break;
@@ -463,8 +497,9 @@ function act(a,ds){
       else{S.ui.quitArmed=true;setTimeout(()=>{if(S.ui.quitArmed){S.ui.quitArmed=false;render()}},3000)}
       break;
     case 'quitnow':S.screen='setup';S.ui.tv=false;S.ui.fix=false;break;
-    case 'rematch':S.names=S.names.slice(1).concat(S.names[0]);S.nums=S.game==='killer'?DartsGames.GAMES.killer.deal(S.names.length):null;S.gameId++;S.log=[];S.ui.winDismissed=false;S.ui.fix=false;break;
+    case 'rematch':S.names=S.names.slice(1).concat(S.names[0]);S.nums=S.game==='killer'?DartsGames.GAMES.killer.deal(S.names.length):null;S.gameId=Date.now();S.log=[];S.ui.winDismissed=false;S.ui.fix=false;break;
     case 'windismiss':S.ui.winDismissed=true;break;
+    case 'clearhist':if(S.ui.histArmed){try{localStorage.removeItem(HIST)}catch(e){}S.ui.histArmed=false}else{S.ui.histArmed=true;setTimeout(()=>{if(S.ui.histArmed){S.ui.histArmed=false;render()}},3000)}break;
   }
   if(a==='next'||a==='undo')S.ui.fix=false;
   commit();
@@ -494,17 +529,24 @@ function start(data){
   }else{
     try{const nm=JSON.parse(localStorage.getItem('atw-names')||'null');if(Array.isArray(nm)&&nm.length>=1&&nm.length<=6)S.names=nm.map(String)}catch(e){}
     try{const su=JSON.parse(localStorage.getItem('darts-setup')||'null');if(su&&DartsGames.GAMES[su.game]){S.game=su.game;S.opts=su.opts||{}}}catch(e){}
+    // a game in progress comes back after a reload (phones drop background tabs)
+    try{const lv=JSON.parse(localStorage.getItem(LIVE)||'null');
+      if(lv&&DartsGames.GAMES[lv.game]&&Array.isArray(lv.log)&&Date.now()-lv.saved<12*3600e3){
+        Object.assign(S,{game:lv.game,opts:lv.opts||{},nums:lv.nums,names:lv.names,log:lv.log,gameId:lv.gameId,screen:'game'});
+        if(replay().winner!==null)S.ui.winDismissed=true;
+        setTimeout(()=>toast('Game restored.'),300);
+      }}catch(e){}
   }
   render();
 }
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
 </script>
-<script src="scoring.js?v=8"></script>
-<script src="vision.js?v=8"></script>
-<script src="zip.js?v=8"></script>
-<script src="sim.js?v=8"></script>
-<script src="testmode.js?v=8"></script>
-<script src="camera.js?v=8"></script>
+<script src="scoring.js?v=9"></script>
+<script src="vision.js?v=9"></script>
+<script src="zip.js?v=9"></script>
+<script src="sim.js?v=9"></script>
+<script src="testmode.js?v=9"></script>
+<script src="camera.js?v=9"></script>
 <script>if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(e=>console.warn('offline cache off',e));</script>
 </body>
 </html>
