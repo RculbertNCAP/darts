@@ -2,6 +2,7 @@ name: Deploy web app to GitHub Pages
 on:
   push:
     branches: [main]
+    paths: ['web/**', '.github/workflows/pages.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.retry.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
       - name: Test scoring logic
@@ -24,5 +25,12 @@ jobs:
       - uses: actions/upload-pages-artifact@v4
         with:
           path: web
+      # deploy-pages sometimes cannot see the artifact yet ("No artifacts named github-pages"): wait and retry once
       - id: deployment
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+      - if: steps.deployment.outcome == 'failure'
+        run: sleep 30
+      - id: retry
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4

@@ -1,9 +1,9 @@
 /* Offline support. Bump VERSION together with the ?v= tags in index.html.
    Page: network first (updates show at once), cache when offline.
    Versioned scripts, icons and ONNX Runtime files: cache first. */
-const VERSION = 'darts-v9';
+const VERSION = 'darts-v10';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-180.png', './icon-512.png',
-  './games.js?v=9', './scoring.js?v=9', './vision.js?v=9', './zip.js?v=9', './sim.js?v=9', './testmode.js?v=9', './camera.js?v=9'];
+  './games.js?v=10', './scoring.js?v=10', './vision.js?v=10', './zip.js?v=10', './sim.js?v=10', './testmode.js?v=10', './camera.js?v=10'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
