@@ -1,6 +1,6 @@
 # Darts
 
-Personal project: free camera-scoring darts app with custom games (Around the World, 501/301, Cricket, Killer).
+Personal project: free camera-scoring darts app with custom games (Around the World, 501/301, Cricket, Killer, Shanghai, Halve-it, Bob's 27).
 
 Live: https://rculbertncap.github.io/darts/
 

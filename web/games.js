@@ -212,8 +212,95 @@
     winLine: (st, i) => `${st.ps[i].kills} lives taken in ${st.ps[i].darts} darts`,
   };
 
-  const GAMES = { atw, x01, cricket, killer };
-  const ORDER = ['atw', 'x01', 'cricket', 'killer'];
+  /* ---------------- round games: Shanghai, Halve-it, Bob's 27 ----------------
+     Each player plays a fixed list of rounds, one turn per round. The game ends when the
+     last player finishes the last round (on Next player). */
+  function roundWinner(st, total) {
+    const live = st.ps.map((p, i) => ({ p, i })).filter(x => !x.p.dead);
+    const finished = st.ps.every(p => p.dead || p.round >= total);
+    if (!finished) return null;
+    const pool = live.length ? live : st.ps.map((p, i) => ({ p, i }));
+    return pool.reduce((a, b) => b.p.score > a.p.score ? b : a).i;
+  }
+  const tLabel = t => t === 'D' ? 'Any double' : t === 'T' ? 'Any treble' : t === 25 ? 'Bull' : String(t);
+
+  const shanghai = {
+    id: 'shanghai', name: 'Shanghai', min: 1,
+    blurb: 'Round 1 aims at 1, round 2 at 2 and so on. Single, double and treble of the number in one turn is a Shanghai and wins at once.',
+    options: [{ key: 'rounds', label: 'Rounds', def: '7', choices: [['7', '1 to 7'], ['10', '1 to 10'], ['20', '1 to 20']] }],
+    init: (n, opt) => ({ opt, ps: Array.from({ length: n }, () => ({ score: 0, round: 0, darts: 0, shanghai: false, seen: [] })) }),
+    dart(st, cur, d, turn) {
+      const p = st.ps[cur], tg = p.round + 1; p.darts++;
+      if (turn.length === 1) p.seen = [];
+      if (d.num !== tg) return { good: false };
+      p.score += d.num * d.mult; if (!p.seen.includes(d.mult)) p.seen.push(d.mult);
+      if (p.seen.length === 3) { p.shanghai = true; return { good: true, note: 'Shanghai!' }; }
+      return { good: true };
+    },
+    endTurn(st, cur) { st.ps[cur].round++; st.ps[cur].seen = []; },
+    winner(st) { const s = st.ps.findIndex(p => p.shanghai); return s >= 0 ? s : roundWinner(st, +st.opt.rounds); },
+    aim: (st, cur) => { const p = st.ps[cur]; return { small: `Round ${Math.min(p.round + 1, +st.opt.rounds)} of ${st.opt.rounds}: aim for`, big: String(Math.min(p.round + 1, +st.opt.rounds)), sub: `Score ${p.score}` }; },
+    target: (st, cur) => Math.min(st.ps[cur].round + 1, 20),
+    rule: o => `Rounds 1 to ${o.rounds}, Shanghai wins outright`,
+    card: (st, i) => { const p = st.ps[i]; return { line: `Round ${Math.min(p.round + 1, +st.opt.rounds)} · ${p.darts} darts`, html: `<div class="bigscore">${p.score}</div>` }; },
+    quick(st, cur) { const t = Math.min(st.ps[cur].round + 1, 20); return [1, 2, 3].map(m => ({ num: t, mult: m, b: 'SDT'[m - 1] + t, s: ['Single', 'Double', 'Treble'][m - 1], ok: true })); },
+    winLine: (st, i) => st.ps[i].shanghai ? 'Shanghai!' : `${st.ps[i].score} points`,
+  };
+
+  const HALVE = [20, 16, 'D', 17, 'T', 18, 19, 25];
+  const halveit = {
+    id: 'halveit', name: 'Halve-it', min: 1,
+    blurb: 'Eight rounds with a target each (20, 16, any double, 17, any treble, 18, 19, bull). Miss the target all turn and your score is halved.',
+    options: [{ key: 'start', label: 'Starting score', def: '0', choices: [['0', '0'], ['40', '40']] }],
+    init: (n, opt) => ({ opt, ps: Array.from({ length: n }, () => ({ score: +opt.start, round: 0, darts: 0, hit: false, halved: 0 })) }),
+    ok(t, d) { if (d.num === 0) return false; if (t === 'D') return d.mult === 2; if (t === 'T') return d.mult === 3; return d.num === t; },
+    dart(st, cur, d, turn) {
+      const p = st.ps[cur], t = HALVE[p.round]; p.darts++;
+      if (turn.length === 1) p.hit = false;
+      if (t === undefined || !halveit.ok(t, d)) return { good: false };
+      p.hit = true; p.score += val(d); return { good: true };
+    },
+    endTurn(st, cur) { const p = st.ps[cur]; if (p.round < HALVE.length && !p.hit) { p.score = Math.floor(p.score / 2); p.halved++; } p.hit = false; p.round++; },
+    winner: st => roundWinner(st, HALVE.length),
+    aim: (st, cur) => { const p = st.ps[cur], t = HALVE[Math.min(p.round, HALVE.length - 1)]; return { small: `Round ${Math.min(p.round + 1, HALVE.length)} of ${HALVE.length}: hit`, big: tLabel(t), sub: `Score ${p.score}${p.hit ? ' · safe this round' : ' · miss all three and it halves'}` }; },
+    target: (st, cur) => { const t = HALVE[st.ps[cur].round]; return typeof t === 'number' ? t : null; },
+    rule: () => 'Miss the target all turn and your score halves',
+    card: (st, i) => { const p = st.ps[i]; return { line: `Round ${Math.min(p.round + 1, HALVE.length)} · halved ${p.halved}×`, html: `<div class="bigscore">${p.score}</div>` }; },
+    quick(st, cur) {
+      const t = HALVE[st.ps[cur].round];
+      if (t === 25) return [{ num: 25, mult: 1, b: '25', s: 'Outer bull', ok: true }, { num: 25, mult: 2, b: 'Bull', s: 'Bullseye', ok: true }];
+      if (typeof t === 'number') return [1, 2, 3].map(m => ({ num: t, mult: m, b: 'SDT'[m - 1] + t, s: ['Single', 'Double', 'Treble'][m - 1], ok: true }));
+      return [];
+    },
+    winLine: (st, i) => `${st.ps[i].score} points`,
+  };
+
+  const BOB = Array.from({ length: 20 }, (_, i) => i + 1).concat([25]);
+  const bobs = {
+    id: 'bobs27', name: "Bob's 27", min: 1,
+    blurb: 'Doubles practice. Start on 27. Three darts at each double from 1 to 20, then the bull. Each hit adds the double, a turn with no hit takes it off. Below zero and you are out.',
+    options: [{ key: 'end', label: 'Last target', def: 'bull', choices: [['bull', 'Double 1 to 20, then bull'], ['20', 'Stop at double 20']] }],
+    init: (n, opt) => ({ opt, ps: Array.from({ length: n }, () => ({ score: 27, round: 0, darts: 0, hits: 0, turnHits: 0, dead: false })) }),
+    total: st => st.opt.end === '20' ? 20 : 21,
+    dart(st, cur, d, turn) {
+      const p = st.ps[cur], t = BOB[p.round]; p.darts++;
+      if (turn.length === 1) p.turnHits = 0;
+      if (d.num === t && d.mult === 2) { p.turnHits++; p.hits++; p.score += t === 25 ? 50 : 2 * t; return { good: true }; }
+      return { good: false };
+    },
+    endTurn(st, cur) { const p = st.ps[cur], t = BOB[p.round]; if (!p.turnHits) { p.score -= t === 25 ? 50 : 2 * t; if (p.score < 0) p.dead = true; } p.turnHits = 0; p.round++; },
+    out: (st, i) => st.ps[i].dead || st.ps[i].round >= bobs.total(st),
+    winner: st => roundWinner(st, bobs.total(st)),
+    aim: (st, cur) => { const p = st.ps[cur], t = BOB[Math.min(p.round, 20)]; return { small: 'Aim for', big: t === 25 ? 'Bull' : 'D' + t, sub: `Score ${p.score}` }; },
+    target: (st, cur) => BOB[Math.min(st.ps[cur].round, 20)],
+    rule: o => o.end === '20' ? 'Doubles 1 to 20' : 'Doubles 1 to 20, then bull',
+    card: (st, i) => { const p = st.ps[i]; return { line: p.dead ? `Out at D${BOB[p.round - 1]}` : `${p.hits} doubles hit · ${p.darts} darts`, html: `<div class="bigscore">${p.score}</div>` }; },
+    quick(st, cur) { const t = BOB[Math.min(st.ps[cur].round, 20)]; return [{ num: t, mult: 2, b: t === 25 ? 'Bull' : 'D' + t, s: 'Hit', ok: true }]; },
+    winLine: (st, i) => `${st.ps[i].score} points, ${st.ps[i].hits} doubles`,
+  };
+
+  const GAMES = { atw, x01, cricket, killer, shanghai, halveit, bobs27: bobs };
+  const ORDER = ['atw', 'x01', 'cricket', 'killer', 'shanghai', 'halveit', 'bobs27'];
   function defaults(id) { const o = {}; GAMES[id].options.forEach(x => o[x.key] = x.def); return o; }
 
   function replay(id, n, opt, log) {
@@ -223,7 +310,11 @@
     for (let i = 0; i < log.length; i++) {
       const ev = log[i];
       if (winner !== null) break;
-      if (ev.t === 'n') { if (G.endTurn) G.endTurn(st, cur, turn); cur = nextCur(); turn = []; closed = false; snap = clone(st); turns++; continue; }
+      if (ev.t === 'n') {
+        if (G.endTurn) G.endTurn(st, cur, turn);
+        const w = G.winner(st); if (w !== null && w !== undefined) { winner = w; winnerIdx = i; break; } // round games end on Next
+        cur = nextCur(); turn = []; closed = false; snap = clone(st); turns++; continue;
+      }
       if (closed || turn.length >= 3) continue;
       const t = { d: ev.d, good: false, note: '', player: cur, bust: false };
       turn.push(t);

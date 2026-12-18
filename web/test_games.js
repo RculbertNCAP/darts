@@ -49,6 +49,32 @@ const run = (id, n, opt, log) => G.replay(id, n, Object.assign(G.defaults(id), o
   r = run('killer', 2, { nums: [20, 1] }, [D(20, 2), D(20, 2)]); assert.strictEqual(r.st.ps[0].lives, 2, 'own double as killer costs a life');
   const dealt = G.GAMES.killer.deal(6); assert.strictEqual(new Set(dealt).size, 6);
 }
+// Shanghai: scoring by round, instant win, highest after the last round
+{
+  let r = run('shanghai', 2, {}, [D(1, 1), D(1, 3), D(2, 1), N, D(1, 2), N, D(2, 2)]);
+  assert.strictEqual(r.st.ps[0].score, 8, "S1+T1, then D2 in round 2"); assert.strictEqual(r.st.ps[1].score, 2);
+  r = run('shanghai', 2, {}, [D(1, 1), D(1, 2), D(1, 3)]); assert.strictEqual(r.winner, 0);
+  const log = []; for (let k = 1; k <= 7; k++) { log.push(D(k, 1), N, D(k, 3), N); }
+  r = run('shanghai', 2, {}, log); assert.strictEqual(r.winner, 1); assert.strictEqual(r.st.ps[1].score, 84);
+  r = run('shanghai', 2, {}, log.slice(0, -1)); assert.strictEqual(r.winner, null, 'ends on the last Next');
+}
+// Halve-it: halving, any double / treble rounds
+{
+  let r = run('halveit', 1, {}, [D(20, 1), D(20, 3), N, D(5, 1), N]); assert.strictEqual(r.st.ps[0].score, 40, '80 halved');
+  r = run('halveit', 1, {}, [D(20, 1), N, D(16, 1), N, D(7, 2), N]); assert.strictEqual(r.st.ps[0].score, 50);
+  const log = []; for (let k = 0; k < 8; k++) log.push(D(0, 0), N);
+  r = run('halveit', 1, { start: '40' }, log); assert.strictEqual(r.st.ps[0].score, 0); assert.strictEqual(r.winner, 0);
+}
+// Bob's 27: plus and minus, knocked out below zero
+{
+  let r = run('bobs27', 1, {}, [D(1, 2), D(1, 2), D(1, 1), N]); assert.strictEqual(r.st.ps[0].score, 31);
+  r = run('bobs27', 1, {}, [D(1, 1), N, D(2, 1), N, D(3, 1), N, D(4, 1), N]); assert.strictEqual(r.st.ps[0].score, 7);
+  const log = []; for (let k = 1; k <= 5; k++) log.push(D(0, 0), N, D(k, 2), N); // player 1 misses every double, player 2 hits
+  r = run('bobs27', 2, {}, log);
+  assert.strictEqual(r.st.ps[0].dead, true, '27-2-4-6-8-10 is below zero'); assert.strictEqual(r.st.ps[0].score, -3);
+  assert.strictEqual(r.cur, 1, 'the knocked-out player is skipped');
+  r = run('bobs27', 2, {}, log.concat([D(0, 0), N])); assert.strictEqual(r.cur, 1);
+}
 // every game has the pieces the app uses
 G.ORDER.forEach(id => { const g = G.GAMES[id]; ['init', 'dart', 'winner', 'aim', 'rule', 'card', 'quick', 'target', 'winLine'].forEach(k => assert.strictEqual(typeof g[k], 'function', id + '.' + k)); });
 console.log('Games: all passed');
