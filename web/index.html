@@ -315,7 +315,8 @@ function setupView(){
         <small>Jumps stop at the bullseye. You still need the bull to win.</small></div>
       <div class="opt"><label>Finishing the game</label><div class="seg">${opt('bull','either','Outer or inner bull')}${opt('bull','inner','Bullseye only')}</div></div></div>
     <div class="startbar"><button class="btn primary" data-a="start">Start game</button>
-      <button class="btn" data-a="cam" style="width:100%;margin-top:8px">Set up camera scoring</button></div>`;
+      <button class="btn" data-a="cam" style="width:100%;margin-top:8px">Set up camera scoring</button>
+      <button class="btn ghost" data-a="testrun" style="width:100%;margin-top:8px">Developer test run (about 170 darts)</button></div>`;
 }
 function turnChips(r){
   let h='';
@@ -473,6 +474,7 @@ function act(a,ds){
       try{if(S.ui.tv)document.documentElement.requestFullscreen?.().catch(()=>{});else if(document.fullscreenElement)document.exitFullscreen?.().catch(()=>{})}catch(e){}
       break;
     case 'cam':window.DartsCamera&&window.DartsCamera.open();return;
+    case 'testrun':window.DartsTest&&window.DartsTest.open();return;
     case 'boardtoggle':S.ui.board=!S.ui.board;break;
     case 'quit':
       if(S.ui.quitArmed){S.screen='setup';S.ui.quitArmed=false;S.ui.tv=false}
@@ -514,10 +516,12 @@ function start(data){
 }
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
 </script>
-<script src="scoring.js?v=4"></script>
-<script src="vision.js?v=4"></script>
-<script src="zip.js?v=4"></script>
-<script src="sim.js?v=4"></script>
-<script src="camera.js?v=4"></script>
+<script src="scoring.js?v=6"></script>
+<script src="vision.js?v=6"></script>
+<script src="zip.js?v=6"></script>
+<script src="sim.js?v=6"></script>
+<script src="testmode.js?v=6"></script>
+<script src="camera.js?v=6"></script>
+<script>if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(e=>console.warn('offline cache off',e));</script>
 </body>
 </html>

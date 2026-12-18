@@ -1,6 +1,6 @@
 # Darts app: handoff notes
 
-Personal project (not Northbridge/NCAP: never use NCAP repos, Supabase or accounts). Goal: a free camera-scoring darts app with custom games, modelled on DartsOn, later possibly sold on the App Store using free guerrilla marketing. Later idea: a fixed multi-camera ring for higher accuracy.
+Personal project (not Northbridge/NCAP: never use NCAP repos, orgs or Supabase). Exception agreed with Ryan on 2026-12-18: the code lives under his own GitHub user RculbertNCAP (public repo RculbertNCAP/darts, never a Northbridge organization, no collaborators). Live app: https://rculbertncap.github.io/darts/ (GitHub Pages via .github/workflows/pages.yml, deploys web/ on every push to main). Commit author: RculbertNCAP <294198054+RculbertNCAP@users.noreply.github.com>. Goal: a free camera-scoring darts app with custom games, modelled on DartsOn, later possibly sold on the App Store using free guerrilla marketing. Later idea: a fixed multi-camera ring for higher accuracy.
 
 ## Decide, don't ask
 For key decisions, weigh the options and pick the best one for the end goal. Ask only when blocked.
@@ -25,13 +25,16 @@ Camera-first scoring from a single phone (25-35 degrees off the board normal, 0.
   - game API: window.DartsGame {submit -> log idx, next, replace(idx,d), state, onChange}; Camera buttons on setup and game screens
   - simulator: index.html?sim=1 draws an angled board with Throw / T20 / Pull darts / Bump board (DartsSim.truth = true positions). Verified end to end in a browser: tap scoring within 0.1 mm, turn handover, drift 8,5 px found and re-aligned exactly, export, stand-in model with flag + one-tap T1 fix.
   - PWA manifest and icons. Script tags carry ?v=N: bump N on every change so phones do not run stale code.
+- Test mode V1 (web/testmode.js): developer test run, 173 targets in the roadmap's blocks, one-tap Correct/Fix per dart, "Camera missed a dart", "Not a dart" (target re-queued), report per block (accuracy, missed, phantom, silent errors); stands in for the game via the same interface, no miss filling; test darts keep all images; report goes into the export's session.json. Progress survives a refresh (localStorage).
+- Tracker re-baselines after 4 'blocked' settles in a row (lasting light or scene change).
+- Offline: sw.js (network-first page, cache-first versioned scripts and ONNX Runtime files). test_camera.js checks that index.html ?v= tags, the SW list and the cache name agree.
 - Not yet verified: a real phone camera (needs the HTTPS host), iOS Safari, a real trained ONNX model, tracker thresholds on real darts (tune from exported diag values).
 
 ## Next
-1. Create the public GitHub repo, push, enable GitHub Pages from /web (via a Pages workflow or by moving web to /docs), so the camera gets HTTPS. Then try it on the phone.
+1. Ryan tries the live app on the phone: calibrate, throw a few, export a session.
 2. Run the Colab notebook for the baseline; load darts_phase1.onnx on the camera screen. Target gates are in the roadmap doc.
-3. Test mode for the developer test run (shows the target, "Throw at T20", one-tap Correct/Fix on every dart), then tune tracker thresholds from the first exported session.
-4. Service worker for offline use; more custom games.
+3. Developer test run with the model loaded, then tune tracker thresholds from the exported diag values.
+4. More custom games; TV casting (second screen showing the TV view).
 
 ## Rules and licences
 - DeepDarts GitHub code has no licence: do not copy it. The dataset is CC BY 4.0 (credit McNally et al., 2021).

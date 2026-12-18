@@ -20,10 +20,11 @@
     dartMax: 0.06,     // a single dart changes at most this share of the board ROI
     empty: 0.0008,     // this close to the empty baseline: the board is clear (must be below one dart)
     maxDarts: 3,
+    rebaseAfter: 4,    // this many 'blocked' settles in a row: accept the scene as the new baseline (light change, moved object)
   };
   function createTracker(opts) {
     const c = Object.assign({}, TRACK, opts || {});
-    const st = { state: 'watch', darts: 0, since: 0, cfg: c };
+    const st = { state: 'watch', darts: 0, since: 0, blocked: 0, cfg: c };
     st.step = function (o) {
       const ev = [];
       if (st.state === 'watch') {
@@ -35,15 +36,19 @@
         if (o.motion > c.motionOn) { st.state = 'moving'; }
         else if (o.t - st.since >= c.settleMs) {
           st.state = 'watch';
-          if (st.darts > 0 && o.vsEmpty < c.empty) { st.darts = 0; ev.push('cleared'); }
-          else if (o.vsStable < c.noise) ev.push('nochange');
-          else if (o.vsStable <= c.dartMax && st.darts < c.maxDarts) { st.darts++; ev.push('dart'); }
-          else ev.push('blocked'); // a hand, a person, darts half pulled: wait for the next settle
+          let e;
+          if (st.darts > 0 && o.vsEmpty < c.empty) { st.darts = 0; e = 'cleared'; }
+          else if (o.vsStable < c.noise) e = 'nochange';
+          else if (o.vsStable <= c.dartMax && st.darts < c.maxDarts) { st.darts++; e = 'dart'; }
+          else e = 'blocked'; // a hand, a person, darts half pulled: wait for the next settle
+          st.blocked = e === 'blocked' ? st.blocked + 1 : 0;
+          if (st.blocked >= c.rebaseAfter) { st.blocked = 0; e = 'rebase'; }
+          ev.push(e);
         }
       }
       return ev;
     };
-    st.reset = function (darts) { st.state = 'watch'; st.darts = darts || 0; };
+    st.reset = function (darts) { st.state = 'watch'; st.darts = darts || 0; st.blocked = 0; };
     return st;
   }
 

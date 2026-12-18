@@ -23,7 +23,8 @@
   };
   const CAL_NAMES = ['5|20', '17|3', '8|11', '13|6'];
   const VERSION = 'camera V1';
-  const game = () => window.DartsGame;
+  // where darts go: the developer test run while it is open, otherwise the game
+  const game = () => (window.DartsTest && window.DartsTest.active) ? window.DartsTest : window.DartsGame;
   const say = m => (window.toast ? window.toast(m) : console.log(m));
   const r1 = v => Math.round(v * 10) / 10;
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -350,6 +351,9 @@
         C.stable = cur; const diag = Object.assign({}, C.diag);
         const item = { frame: snapshot(), box: roiBoxToVideo(box), diag, t: Date.now() };
         C.chain = C.chain.then(() => onDart(item)).catch(err => console.error(err));
+      } else if (e === 'rebase') { // something changed for good (light, an object): take it as the new normal
+        C.stable = cur; if (C.tracker.darts === 0) C.empty = cur;
+        C.session && C.session.events.push({ t: Date.now(), type: 'rebase', darts: C.tracker.darts, diag: Object.assign({}, C.diag) });
       } else if (e === 'cleared') {
         C.stable = cur; C.empty = cur;
         C.chain = C.chain.then(() => onCleared()).catch(err => console.error(err));
@@ -412,13 +416,13 @@
     const alts = flagged ? V.alternatives(mm[0], mm[1], 3).slice(0, 4) : null;
     const g = game(), st = g ? g.state() : null;
     if (st && st.screen === 'game' && C.turn.turnsAt === null) C.turn.turnsAt = st.turns;
-    const idx = g ? g.submit(d) : -1;
+    const idx = g ? g.submit(g === window.DartsTest ? Object.assign({ flagged }, d) : d) : -1;
     if (!miss) C.turn.darts.push(mm);
     const lab = { num: d.num, mult: d.mult, label: S.label(d) };
     const cr = C.crop;
     const shot = {
       session: C.session.id, n: ++C.shotN, t: item.t, turn: C.turn.id, source,
-      gameId: st ? st.gameId : null, logIdx: idx, player: st ? st.name : null,
+      gameId: st ? st.gameId : null, logIdx: idx, player: st ? st.name : null, test: st && st.test ? st.test : null,
       img: miss ? null : { x: r1(imgPt[0]), y: r1(imgPt[1]) },
       board: miss ? null : { x: r1(mm[0]), y: r1(mm[1]) },
       pred: Object.assign({}, lab, { margin: miss ? null : r1(s.margin), conf: conf == null ? null : Math.round(conf * 1000) / 1000 }),
@@ -442,12 +446,12 @@
     const g = game(), st = g ? g.state() : null;
     let filled = 0;
     if (st && st.screen === 'game' && st.winner === null && C.turn.turnsAt !== null && st.turns === C.turn.turnsAt) {
-      for (let k = st.turnLen; k < 3; k++) { g.submit({ num: 0, mult: 0 }); filled++; }
+      if (!st.noFill) for (let k = st.turnLen; k < 3; k++) { g.submit({ num: 0, mult: 0 }); filled++; }
       g.next();
     }
     // keep every flagged, corrected or tapped dart; about one in five of the confident rest
     C.turn.shots.forEach(s => {
-      if (!s.flagged && !s.corrected && s.source === 'model' && s.n % CFG.keepEvery !== 0) { s.before = null; s.after = null; s.pruned = true; putShot(s); }
+      if (!s.flagged && !s.corrected && !s.test && s.source === 'model' && s.n % CFG.keepEvery !== 0) { s.before = null; s.after = null; s.pruned = true; putShot(s); }
     });
     C.session.events.push({ t: Date.now(), type: 'turn-end', turn: C.turn.id, filledMisses: filled });
     saveSessionMeta();
@@ -469,7 +473,8 @@
         s.corrected = (d.num !== s.pred.num || d.mult !== s.pred.mult);
         if (d.x !== undefined && C.cm) { const p = C.cm.toImage([d.x, d.y]); s.fixImg = { x: r1(p[0]), y: r1(p[1]) }; s.fixBoard = { x: d.x, y: d.y }; }
         else if (d.num === 0) s.fixImg = null;
-      } else if (type === 'remove' || type === 'undo') s.removed = true;
+      } else if (type === 'confirm') { s.confirmed = true; }
+      else if (type === 'remove' || type === 'undo') s.removed = true;
       putShot(s);
       const live = C.turn && C.turn.shots.find(x => x.n === s.n); if (live) Object.assign(live, s);
       renderCtl();
@@ -492,7 +497,7 @@
     });
     return { text: lines.join('\n') + '\n', exact };
   }
-  async function exportSession() {
+  async function exportSession(testReport) {
     if (!C.session) return;
     say('Building the export…');
     const shots = await tx('shots', 'readonly', s => s.index('session').getAll(C.session.id));
@@ -511,7 +516,8 @@
       darts: shots.length, corrected: shots.filter(s => s.corrected).length, flagged: shots.filter(s => s.flagged).length,
       tapped: shots.filter(s => s.source === 'tap').length, removed: shots.filter(s => s.removed).length,
     };
-    files.unshift({ name: 'session.json', data: JSON.stringify({ session: C.session, summary, shots: meta }, null, 1) });
+    const test = testReport && testReport.id ? testReport : (window.DartsTest && window.DartsTest.report ? window.DartsTest.report() : null);
+    files.unshift({ name: 'session.json', data: JSON.stringify({ session: C.session, summary, testReport: test, shots: meta }, null, 1) });
     files.unshift({ name: 'README.txt', data: `Darts camera session ${C.session.id} (${VERSION}).\nshots/NNNN_after.jpg is the board crop after the dart landed, NNNN_before.jpg before it.\nlabels/ are YOLO labels for the after crops: classes dart=0, cal1..cal4=1..4, same as training.\nCalibration points come from the on-screen calibration, darts from taps, the model, or Fix taps on the board.\nsession.json holds every dart: prediction, final score after corrections, calibration, detections, timings.\nDo not commit this file to git.\n` });
     const zip = Z.makeZip(files), name = `darts-session-${C.session.id}.zip`;
     const blob = new Blob([zip], { type: 'application/zip' });
@@ -668,7 +674,7 @@
   });
 
   /* ---------------- game hookup ---------------- */
-  function hook() { if (game() && game().onChange) game().onChange(onGame); else setTimeout(hook, 200); }
-  hook();
-  window.DartsCamera = { open() { openPanel(); }, hide: hidePanel, state: () => C, _cfg: CFG };
+  function hook(name) { const g = window[name]; if (g && g.onChange) g.onChange(onGame); else setTimeout(() => hook(name), 200); }
+  hook('DartsGame'); if (window.DartsTest) hook('DartsTest');
+  window.DartsCamera = { open() { openPanel(); }, hide: hidePanel, state: () => C, exportSession(rep) { if (!C.session) { say('Start the camera first: the export holds the camera session.'); return; } return exportSession(rep); }, _cfg: CFG };
 })();

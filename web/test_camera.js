@@ -28,6 +28,13 @@ const assert = require('assert'), fs = require('fs');
   assert.deepStrictEqual(ev, ['dart']);
 }
 
+// a lasting change that is not a dart (lights dimmed) is taken as the new baseline after a few settles
+{
+  const tr = V.createTracker(); let t = 0, ev = [];
+  for (let i = 0; i < 40; i++) ev.push(...tr.step({ t: t += 125, motion: 0, vsStable: 0.2, vsEmpty: 0.2 }));
+  assert.deepStrictEqual(ev.slice(0, 4), ['blocked', 'blocked', 'blocked', 'rebase']);
+}
+
 // ---- frame helpers ----
 {
   const w = 40, h = 30, a = new Uint8Array(w * h).fill(100), b = a.slice();
@@ -88,5 +95,14 @@ const assert = require('assert'), fs = require('fs');
   const z = Z.makeZip([{ name: 'a.txt', data: 'hello' }, { name: 'dir/b.bin', data: new Uint8Array([1, 2, 3, 255]) }]);
   if (process.argv[2]) fs.writeFileSync(process.argv[2], z);
   assert.strictEqual(new DataView(z.buffer).getUint32(z.length - 22, true), 0x06054b50);
+}
+// ---- index.html script versions match the service worker's offline list ----
+{
+  const path = require('path'), html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8'), sw = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8');
+  const tags = [...html.matchAll(/<script src="([\w.]+\.js\?v=\d+)"/g)].map(m => m[1]);
+  assert(tags.length >= 6, 'script tags');
+  tags.forEach(t => assert(sw.includes("'./" + t + "'"), 'sw.js is missing ' + t));
+  const v = new Set(tags.map(t => t.split('v=')[1])); assert.strictEqual(v.size, 1, 'one version for all scripts');
+  assert(sw.includes("darts-v" + [...v][0] + "'"), 'sw cache name matches the script version');
 }
 console.log('Camera logic: all passed');
