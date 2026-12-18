@@ -1,0 +1,8 @@
+sessions/
+*.mp4
+*.mov
+*.onnx
+*.pt
+__pycache__/
+*.zip
+darts-session-*

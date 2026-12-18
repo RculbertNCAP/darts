@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Around the world darts</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#12161c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="claude:search" content="A multiplayer Around the World darts game for one to six players. Players must hit 1 through 20 in order, then the bullseye. Shows a tappable dartboard, quick hit buttons, a one-tap Fix button for misread darts, undo, and a big TV scoreboard view. Resembles a darts scorekeeper app prototype.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;800;900&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: pub scoreboard. Big target number up top, quick-hit buttons under it, board and player tracks below. */
+:root{--bg:#12161c;--panel:#1a2029;--panel2:#232c39;--line:#2f3a49;--ink:#eef1f5;--mute:#93a0b2;--accent:#ff5a4f;--good:#3fb27f;
+--display:'Big Shoulders Display','Arial Narrow',Impact,sans-serif;--body:'Instrument Sans',system-ui,-apple-system,sans-serif;color-scheme:dark}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.4 var(--body);-webkit-text-size-adjust:100%}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<style>
+*{box-sizing:border-box}
+button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#app{min-height:100%;max-width:760px;margin:0 auto;padding:max(12px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom))}
+h1,h2,h3{margin:0;font-family:var(--display);font-weight:800;letter-spacing:.02em;text-transform:uppercase;text-wrap:balance}
+.btn{border:1px solid var(--line);background:var(--panel2);border-radius:10px;min-height:44px;padding:0 16px;font-weight:600}
+.btn:active{transform:translateY(1px)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#1a0705;font-weight:700}
+.btn.ghost{background:transparent}
+.btn[disabled]{opacity:.4;cursor:not-allowed}
+.btn.small{min-height:36px;padding:0 12px;font-size:14px}
+
+/* setup */
+.hero{padding:28px 0 8px}
+.hero h1{font-size:clamp(44px,13vw,84px);line-height:.9;font-weight:900}
+.hero h1 span{color:var(--accent)}
+.hero p{color:var(--mute);margin:12px 0 0;max-width:46ch}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:16px}
+.card h2{font-size:22px;color:var(--mute);margin-bottom:12px}
+.stepper{display:flex;align-items:center;gap:12px}
+.stepper b{font:900 40px/1 var(--display);min-width:1.5ch;text-align:center;font-variant-numeric:tabular-nums}
+.names{display:grid;gap:8px;margin-top:14px}
+.nrow{display:grid;grid-template-columns:14px 1fr auto auto;gap:8px;align-items:center}
+.dot{width:14px;height:14px;border-radius:50%}
+.nrow input{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 12px;font:inherit;min-width:0}
+.seg{display:flex;flex-wrap:wrap;gap:8px}
+.seg .btn{flex:1 1 140px}
+.seg .btn[aria-pressed="true"]{background:var(--ink);color:#12161c;border-color:var(--ink)}
+.opt{margin-top:14px}
+.opt:first-of-type{margin-top:0}
+.opt label{display:block;font-size:14px;color:var(--mute);margin-bottom:6px}
+.opt small{display:block;color:var(--mute);margin-top:6px;font-size:13px}
+.startbar{margin-top:20px}
+.startbar .btn{width:100%;min-height:60px;font:900 28px var(--display);letter-spacing:.05em;text-transform:uppercase}
+
+/* game */
+.top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0 10px}
+.top .grow{flex:1;font:800 18px var(--display);letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+.now{background:var(--panel);border:1px solid var(--line);border-left:8px solid var(--pc);border-radius:14px;padding:14px 16px}
+.now .who{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.now .who h2{font-size:30px;color:var(--pc)}
+.now .who span{color:var(--mute);font-size:14px}
+.aim{display:flex;align-items:center;gap:14px;margin-top:2px}
+.aim .lab{font:700 13px var(--body);letter-spacing:.12em;text-transform:uppercase;color:var(--mute)}
+.aim .num{font:900 clamp(96px,30vw,170px)/.85 var(--display);color:var(--ink);font-variant-numeric:tabular-nums}
+.aim .rule{color:var(--mute);font-size:14px;margin-top:6px}
+.chips{display:flex;gap:8px;margin-top:10px}
+.chip{flex:1;min-height:42px;border-radius:9px;border:1px dashed var(--line);display:flex;align-items:center;justify-content:center;font:800 20px var(--display);letter-spacing:.04em;color:var(--mute)}
+.chip.hit{border:1px solid var(--good);background:rgba(63,178,127,.16);color:#bff0d8}
+.chip.miss{border:1px solid var(--line);background:var(--panel2);color:var(--ink)}
+.quick{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.quick .btn{min-height:68px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.1;font-weight:700}
+.quick .btn b{font:900 30px var(--display)}
+.quick .btn small{font-size:12px;color:var(--mute);font-weight:500}
+.quick .btn.counts{border-color:var(--good);background:rgba(63,178,127,.14)}
+.quick .miss{grid-column:1/-1;min-height:52px;flex-direction:row;gap:8px}
+.turnbar{display:grid;grid-template-columns:1fr 2fr;gap:8px;margin-top:10px}
+.turnbar .btn{min-height:56px}
+.turnbar .btn.primary.pulse{animation:pulse 1.2s ease-in-out infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 6px rgba(255,90,79,.25)}}
+.boardwrap{margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px}
+.boardwrap header{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.boardwrap header span{color:var(--mute);font-size:14px}
+.board{display:block;width:100%;max-width:430px;margin:0 auto;touch-action:manipulation;cursor:crosshair}
+.players{display:grid;gap:8px;margin-top:14px}
+.pl{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;border-left:6px solid var(--pc)}
+.pl.cur{background:var(--panel2);border-color:var(--pc)}
+.pl .row{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.pl .row b{font:800 20px var(--display);text-transform:uppercase;letter-spacing:.03em}
+.pl .row span{font-size:13px;color:var(--mute)}
+.pips{display:grid;grid-template-columns:repeat(11,1fr);gap:3px;margin-top:8px}
+.pip{aspect-ratio:1;border-radius:4px;border:1px solid var(--line);font:700 11px/1 var(--body);display:flex;align-items:center;justify-content:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.pip.done{background:var(--pc);border-color:var(--pc);color:#10141a}
+.pip.next{border:2px solid var(--pc);color:var(--ink)}
+
+/* overlays */
+.veil{position:fixed;inset:0;background:rgba(6,8,11,.78);display:flex;align-items:flex-end;justify-content:center;z-index:20}
+.sheet{background:var(--panel);border:1px solid var(--line);border-radius:18px 18px 0 0;width:100%;max-width:560px;max-height:94%;overflow:auto;padding:16px 16px max(20px,env(safe-area-inset-bottom))}
+.sheet h2{font-size:26px}
+.sheet p{color:var(--mute);margin:4px 0 12px}
+.tabs{display:flex;gap:8px;margin:10px 0}
+.tabs .btn{flex:1}
+.tabs .btn[aria-pressed="true"]{background:var(--ink);color:#12161c;border-color:var(--ink)}
+.pad{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.pad .btn{min-height:52px;font:800 22px var(--display);padding:0}
+.pad .btn[aria-pressed="true"]{background:var(--ink);color:#12161c}
+.ring3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.ring3 .btn{min-height:60px;font-weight:700}
+.actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.actions .btn{flex:1 1 120px}
+.win{align-items:center}
+.win .sheet{border-radius:18px;text-align:center;padding:26px 18px;max-width:460px;margin:0 16px}
+.win h2{font-size:clamp(40px,12vw,68px);line-height:.95;color:var(--pc)}
+.win .sub{color:var(--mute);font-size:18px;margin:8px 0 18px}
+#toast{position:fixed;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:#12161c;padding:10px 16px;border-radius:10px;font-weight:600;z-index:40;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw;text-align:center}
+#toast.on{opacity:1}
+
+/* TV view */
+body.tv #app{max-width:none;padding:16px 3vw}
+.tvtop{display:grid;grid-template-columns:1fr auto;gap:2vw;align-items:center;border-left:1.2vw solid var(--pc);background:var(--panel);border-radius:14px;padding:1.4vh 2.4vw}
+.tvtop h2{font-size:min(6vw,9vh);color:var(--pc);line-height:.95}
+.tvtop .meta{color:var(--mute);font-size:clamp(14px,1.8vw,30px);margin-top:.6vw}
+.tvtop .num{font:900 min(22vw,26vh)/.8 var(--display);text-align:right;font-variant-numeric:tabular-nums}
+.tvtop .num small{display:block;font:700 clamp(12px,1.4vw,24px) var(--body);letter-spacing:.14em;color:var(--mute);text-transform:uppercase;margin-bottom:.8vw}
+.tvchips{display:flex;gap:1vw;margin-top:1.2vw}
+.tvchips .chip{min-height:clamp(40px,5vw,90px);font-size:clamp(20px,3.2vw,60px);min-width:clamp(80px,10vw,180px);flex:none;padding:0 1vw}
+.tvrows{display:grid;gap:1vw;margin-top:1.2vw}
+.tvrow{display:grid;grid-template-columns:minmax(0,18vw) 1fr;gap:1.6vw;align-items:center;background:var(--panel);border:1px solid var(--line);border-left:1vw solid var(--pc);border-radius:12px;padding:.9vh 1.6vw}
+.tvrow.cur{background:var(--panel2);border-color:var(--pc)}
+.tvrow b{font:800 min(3.6vw,6vh) var(--display);text-transform:uppercase;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.tvrow span{color:var(--mute);font-size:clamp(12px,1.4vw,24px)}
+.tvrow .pips{grid-template-columns:repeat(21,1fr);gap:.4vw;margin:0}
+.tvrow .pip{font-size:clamp(9px,1.5vw,26px);border-radius:.5vw}
+.tvbar{position:sticky;bottom:0;display:flex;gap:8px;flex-wrap:wrap;margin-top:1.4vw;padding:10px 0;background:linear-gradient(transparent,var(--bg) 30%)}
+.tvbar .btn{flex:1 1 90px;min-height:52px}
+</style>
+
+<script>
+/* ============================================================
+   Around the world darts, prototype V1
+   - Game logic is pure and replayed from an event log, so Undo and Fix
+     are just edits to the log.
+   - Any scoring source calls submitDart({num, mult}).
+     num: 1-20, 25 (bull) or 0 (miss). mult: 1 single, 2 double, 3 treble.
+     Bull: {25,1} is the outer bull, {25,2} is the bullseye.
+     A camera detector can call window.submitDart the same way later.
+   ============================================================ */
+const SEG=[20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5];
+const COLORS=['#E69F00','#56B4E9','#009E73','#D55E00','#CC79A7','#F0E442'];
+const DEFAULTS=()=>({screen:'setup',gameId:0,names:['Player 1','Player 2'],settings:{zone:'any',advance:'one',bull:'either'},log:[],
+  ui:{tv:false,fix:false,fixTab:'board',padNum:null,winDismissed:false,board:true,quitArmed:false}});
+let S=DEFAULTS();
+const $app=document.getElementById('app');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ---------- engine ---------- */
+function targetOf(pos){return pos<20?pos+1:25}
+function advance(tg,d,st){
+  if(tg===25){if(d.num!==25)return 0;if(st.bull==='inner'&&d.mult!==2)return 0;return 1}
+  if(d.num!==tg)return 0;
+  if(st.zone==='double'&&d.mult!==2)return 0;
+  if(st.zone==='triple'&&d.mult!==3)return 0;
+  return st.advance==='mult'?d.mult:1;
+}
+function replay(){
+  const n=S.names.length,st=S.settings;
+  const ps=S.names.map(()=>({pos:0,darts:0,hits:0}));
+  let cur=0,turn=[],winner=null,winnerIdx=null,turns=0;
+  for(let i=0;i<S.log.length;i++){
+    const ev=S.log[i];
+    if(winner!==null)break;
+    if(ev.t==='n'){cur=(cur+1)%n;turn=[];turns++;continue}
+    if(turn.length>=3)continue;
+    const p=ps[cur],tg=targetOf(p.pos),adv=advance(tg,ev.d,st);
+    p.darts++;
+    if(adv>0){p.hits++;p.pos=tg===25?21:Math.min(20,p.pos+adv)}
+    turn.push({d:ev.d,adv,player:cur});
+    if(p.pos>=21){winner=cur;winnerIdx=i}
+  }
+  return {ps,cur,turn,winner,winnerIdx,turns,round:Math.floor(turns/n)+1};
+}
+function lastDartIdx(){for(let i=S.log.length-1;i>=0;i--)if(S.log[i].t==='d')return i;return -1}
+function whoThrew(idx){ // player who threw the dart at log index idx
+  let cur=0;for(let i=0;i<idx;i++)if(S.log[i].t==='n')cur=(cur+1)%S.names.length;return cur;
+}
+function commit(){
+  const r=replay();
+  if(r.winnerIdx!==null){S.log=S.log.slice(0,r.winnerIdx+1)}
+  render();
+}
+function submitDart(d){ // returns the log index of the dart, or -1 if it was not taken
+  if(S.screen!=='game')return -1;
+  const r=replay();
+  if(r.winner!==null)return -1;
+  if(r.turn.length>=3){toast('Three darts thrown. Tap Next player.');return -1}
+  S.log.push({t:'d',d});
+  const idx=S.log.length-1;
+  const r2=replay();
+  if(r2.winner!==null)S.ui.winDismissed=false;
+  commit();
+  return idx;
+}
+window.submitDart=submitDart;
+/* Game API for the camera (camera.js). Changes to darts are reported so the camera log
+   knows which detections were corrected. */
+const gameListeners=[];
+function emit(type,idx,d){gameListeners.forEach(f=>{try{f(type,idx,d)}catch(e){console.warn(e)}})}
+window.DartsGame={
+  submit:submitDart,
+  next(){act('next',{})},
+  replace(idx,d){if(S.log[idx]&&S.log[idx].t==='d'){S.log[idx]={t:'d',d};S.ui.winDismissed=false;emit('fix',idx,d);commit()}},
+  state(){const r=replay();return {screen:S.screen,gameId:S.gameId,turns:r.turns,turnLen:r.turn.length,winner:r.winner,cur:r.cur,name:S.names[r.cur]}},
+  onChange(f){gameListeners.push(f)},
+};
+
+/* ---------- labels and geometry ---------- */
+function shortLabel(d){
+  if(d.num===0)return 'Miss';
+  if(d.num===25)return d.mult===2?'Bull':'25';
+  return ['','S','D','T'][d.mult]+d.num;
+}
+function longLabel(d){
+  if(d.num===0)return 'a miss';
+  if(d.num===25)return d.mult===2?'the bullseye':'the outer bull';
+  return ['','single','double','treble'][d.mult]+' '+d.num;
+}
+function posOf(d){ // marker position, from the tap if we have it
+  if(d.x!==undefined)return {x:d.x,y:d.y};
+  if(d.num===0)return null;
+  if(d.num===25)return d.mult===2?{x:0,y:0}:{x:0,y:-11};
+  const a=SEG.indexOf(d.num)*18*Math.PI/180,r=d.mult===3?103:d.mult===2?166:134;
+  return {x:r*Math.sin(a),y:-r*Math.cos(a)};
+}
+function wedge(r1,r2,a1,a2){
+  const p=(r,a)=>{const t=a*Math.PI/180;return [(r*Math.sin(t)).toFixed(2),(-r*Math.cos(t)).toFixed(2)]};
+  const [x1,y1]=p(r2,a1),[x2,y2]=p(r2,a2),[x3,y3]=p(r1,a2),[x4,y4]=p(r1,a1);
+  return `M${x1} ${y1}A${r2} ${r2} 0 0 1 ${x2} ${y2}L${x3} ${y3}A${r1} ${r1} 0 0 0 ${x4} ${y4}Z`;
+}
+function boardSVG(ctx,target,marks){
+  let s=`<svg class="board" data-board="${ctx}" viewBox="-215 -215 430 430" role="img" aria-label="Dartboard. Tap where the dart landed.">`;
+  s+=`<circle r="214" fill="#0b0e12"/><circle r="176" fill="#000"/>`;
+  for(let i=0;i<20;i++){
+    const a1=i*18-9,a2=i*18+9,dark=i%2===0;
+    const single=dark?'#1c1f24':'#e8dcc0',ring=dark?'#c8362f':'#1f8a5b';
+    s+=`<path d="${wedge(15.9,99,a1,a2)}" fill="${single}"/><path d="${wedge(99,107,a1,a2)}" fill="${ring}"/><path d="${wedge(107,162,a1,a2)}" fill="${single}"/><path d="${wedge(162,170,a1,a2)}" fill="${ring}"/>`;
+  }
+  s+=`<circle r="15.9" fill="#1f8a5b"/><circle r="6.35" fill="#c8362f"/>`;
+  for(let i=0;i<20;i++){const t=(i*18-9)*Math.PI/180;
+    s+=`<line x1="${(15.9*Math.sin(t)).toFixed(1)}" y1="${(-15.9*Math.cos(t)).toFixed(1)}" x2="${(170*Math.sin(t)).toFixed(1)}" y2="${(-170*Math.cos(t)).toFixed(1)}" stroke="#aab2bd" stroke-opacity=".55" stroke-width=".7"/>`}
+  [99,107,162,170,15.9].forEach(r=>{s+=`<circle r="${r}" fill="none" stroke="#aab2bd" stroke-opacity=".55" stroke-width=".7"/>`});
+  if(target){
+    if(target<=20){const i=SEG.indexOf(target);s+=`<path d="${wedge(15.9,170,i*18-9,i*18+9)}" fill="rgba(255,255,255,.10)" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/>`}
+    else s+=`<circle r="15.9" fill="none" stroke="#fff" stroke-width="2.4"/>`;
+  }
+  for(let i=0;i<20;i++){const t=i*18*Math.PI/180;
+    s+=`<text x="${(194*Math.sin(t)).toFixed(1)}" y="${(-194*Math.cos(t)+6).toFixed(1)}" text-anchor="middle" font-family="Big Shoulders Display, sans-serif" font-weight="800" font-size="20" fill="#cfd6df" pointer-events="none">${SEG[i]}</text>`}
+  (marks||[]).forEach((m,k)=>{s+=`<g pointer-events="none"><circle cx="${m.x.toFixed(1)}" cy="${m.y.toFixed(1)}" r="8" fill="${m.c}" stroke="#000" stroke-width="1.5"/><text x="${m.x.toFixed(1)}" y="${(m.y+3.6).toFixed(1)}" text-anchor="middle" font-family="Instrument Sans, sans-serif" font-weight="700" font-size="10" fill="#10141a">${m.k}</text></g>`});
+  return s+'</svg>';
+}
+function dartFromPoint(svg,ev){
+  const b=svg.getBoundingClientRect();
+  const x=(ev.clientX-b.left)/b.width*430-215,y=(ev.clientY-b.top)/b.height*430-215;
+  const r=Math.hypot(x,y);
+  if(r>170)return null;
+  const q=v=>Math.round(v*10)/10;
+  if(r<=6.35)return {num:25,mult:2,x:q(x),y:q(y)};
+  if(r<=15.9)return {num:25,mult:1,x:q(x),y:q(y)};
+  const a=(Math.atan2(x,-y)*180/Math.PI+360)%360;
+  const num=SEG[Math.floor(((a+9)%360)/18)];
+  const mult=(r>=99&&r<=107)?3:(r>=162)?2:1;
+  return {num,mult,x:q(x),y:q(y)};
+}
+
+/* ---------- views ---------- */
+const col=i=>COLORS[i%COLORS.length];
+function pips(pos,big){
+  let h='';
+  for(let i=0;i<21;i++){
+    const cls=i<pos?'done':(i===pos?'next':'');
+    h+=`<div class="pip ${cls}">${i<20?i+1:'B'}</div>`;
+  }
+  return `<div class="pips">${h}</div>`;
+}
+function ruleText(){
+  const st=S.settings,bits=[];
+  bits.push(st.zone==='any'?'Any part of the number':st.zone==='double'?'Doubles only':'Trebles only');
+  if(st.advance==='mult')bits.push('doubles and trebles jump ahead');
+  return bits.join(', ');
+}
+function setupView(){
+  const n=S.names.length,st=S.settings;
+  const rows=S.names.map((nm,i)=>`<div class="nrow"><span class="dot" style="background:${col(i)}"></span>
+    <input id="name-${i}" data-name="${i}" value="${esc(nm)}" maxlength="18" aria-label="Player ${i+1} name" autocomplete="off">
+    <button class="btn small ghost" data-a="up" data-i="${i}" aria-label="Move ${esc(nm)} up" ${i===0?'disabled':''}>Up</button>
+    <button class="btn small ghost" data-a="down" data-i="${i}" aria-label="Move ${esc(nm)} down" ${i===n-1?'disabled':''}>Down</button></div>`).join('');
+  const opt=(k,v,label)=>`<button class="btn" data-a="set" data-k="${k}" data-v="${v}" aria-pressed="${st[k]===v}">${label}</button>`;
+  return `<div class="hero"><h1>Around<br>the <span>world</span></h1>
+    <p>Hit 1 through 20 in order, then the bullseye. First to finish wins. Three darts a turn.</p></div>
+    <div class="card"><h2>Players</h2>
+      <div class="stepper"><button class="btn" data-a="count-" aria-label="Fewer players" ${n<=1?'disabled':''}>−</button><b aria-live="polite">${n}</b><button class="btn" data-a="count+" aria-label="More players" ${n>=6?'disabled':''}>+</button><span style="color:var(--mute)">${n===1?'player':'players'}, up to 6</span></div>
+      <div class="names">${rows}</div></div>
+    <div class="card"><h2>House rules</h2>
+      <div class="opt"><label>What counts as a hit</label><div class="seg">${opt('zone','any','Any part')}${opt('zone','double','Doubles only')}${opt('zone','triple','Trebles only')}</div></div>
+      <div class="opt"><label>How far a hit moves you</label><div class="seg">${opt('advance','one','One number')}${opt('advance','mult','Double +2, treble +3')}</div>
+        <small>Jumps stop at the bullseye. You still need the bull to win.</small></div>
+      <div class="opt"><label>Finishing the game</label><div class="seg">${opt('bull','either','Outer or inner bull')}${opt('bull','inner','Bullseye only')}</div></div></div>
+    <div class="startbar"><button class="btn primary" data-a="start">Start game</button>
+      <button class="btn" data-a="cam" style="width:100%;margin-top:8px">Set up camera scoring</button></div>`;
+}
+function turnChips(r){
+  let h='';
+  for(let k=0;k<3;k++){
+    const t=r.turn[k];
+    h+=t?`<div class="chip ${t.adv>0?'hit':'miss'}">${shortLabel(t.d)}</div>`:`<div class="chip">–</div>`;
+  }
+  return h;
+}
+function quickButtons(r){
+  const p=r.ps[r.cur],tg=targetOf(p.pos),st=S.settings,off=r.turn.length>=3||r.winner!==null?'disabled':'';
+  let h='';
+  if(tg===25){
+    h+=`<button class="btn ${st.bull==='either'?'counts':''}" data-a="dart" data-n="25" data-m="1" ${off}><b>25</b><small>Outer bull</small></button>`;
+    h+=`<button class="btn counts" data-a="dart" data-n="25" data-m="2" ${off}><b>Bull</b><small>Bullseye</small></button>`;
+    h+=`<span></span>`;
+  }else{
+    [['Single',1],['Double',2],['Treble',3]].forEach(([nm,m])=>{
+      const ok=advance(tg,{num:tg,mult:m},st)>0;
+      h+=`<button class="btn ${ok?'counts':''}" data-a="dart" data-n="${tg}" data-m="${m}" ${off}><b>${['','S','D','T'][m]}${tg}</b><small>${nm}${ok&&st.advance==='mult'&&m>1?' +'+m:''}</small></button>`;
+    });
+  }
+  h+=`<button class="btn miss" data-a="dart" data-n="0" data-m="0" ${off}><b style="font-size:22px">Miss</b><small>Dart hit something else</small></button>`;
+  return `<div class="quick">${h}</div>`;
+}
+function playerCards(r,tv){
+  return S.names.map((nm,i)=>{
+    const p=r.ps[i],cur=i===r.cur&&r.winner===null,done=p.pos>=21;
+    const tg=done?'Done':'Next '+(targetOf(p.pos)===25?'bull':targetOf(p.pos));
+    if(tv)return `<div class="tvrow ${cur?'cur':''}" style="--pc:${col(i)}"><div><b>${esc(nm)}</b><span>${done?'Finished':tg} · ${p.darts} ${p.darts===1?'dart':'darts'}</span></div>${pips(p.pos)}</div>`;
+    return `<div class="pl ${cur?'cur':''}" style="--pc:${col(i)}"><div class="row"><b>${esc(nm)}</b><span>${done?'Finished':tg} · ${p.darts} ${p.darts===1?'dart':'darts'}</span></div>${pips(p.pos)}</div>`;
+  }).join('');
+}
+function controlsBar(r){
+  const canFix=lastDartIdx()>=0,nextName=S.names[(r.cur+1)%S.names.length];
+  return `<div class="turnbar"><button class="btn" data-a="undo" ${S.log.length?'':'disabled'}>Undo</button>
+    <button class="btn primary ${r.turn.length>=3?'pulse':''}" data-a="next" ${r.winner!==null?'disabled':''}>${S.names.length>1?'Next player: '+esc(nextName):'Next turn'}</button></div>`;
+}
+function marksFor(r){
+  return r.turn.map((t,k)=>{const p=posOf(t.d);return p?{x:p.x,y:p.y,c:col(r.cur),k:k+1}:null}).filter(Boolean);
+}
+function topBar(r,tv){
+  const canFix=lastDartIdx()>=0;
+  return `<div class="top"><div class="grow">Round ${r.round}</div>
+    <button class="btn small" data-a="fix" ${canFix?'':'disabled'}>Fix last dart</button>
+    <button class="btn small" data-a="cam">Camera</button>
+    <button class="btn small" data-a="tv">${tv?'Exit TV view':'TV view'}</button>
+    ${tv?'':`<button class="btn small ghost" data-a="quit">${S.ui.quitArmed?'Tap again to quit':'Quit'}</button>`}</div>`;
+}
+function gameView(){
+  const r=replay(),p=r.ps[r.cur],tg=targetOf(p.pos);
+  const pc=col(r.cur);
+  const showTarget=r.winner===null?tg:null;
+  return `${topBar(r,false)}
+  <div class="now" style="--pc:${pc}"><div class="who"><h2>${esc(S.names[r.cur])}</h2><span>Dart ${Math.min(r.turn.length+1,3)} of 3</span></div>
+    <div class="aim"><div><div class="lab">Aim for</div><div class="num">${tg===25?'Bull':tg}</div></div></div>
+    <div class="rule" style="color:var(--mute);font-size:14px">${ruleText()}</div>
+    <div class="chips">${turnChips(r)}</div></div>
+  ${quickButtons(r)}
+  ${controlsBar(r)}
+  <div class="boardwrap"><header><b style="font:800 18px var(--display);letter-spacing:.06em;text-transform:uppercase">Board</b><button class="btn small ghost" data-a="boardtoggle">${S.ui.board?'Hide':'Show'}</button></header>
+    ${S.ui.board?boardSVG('main',showTarget,marksFor(r))+`<p style="color:var(--mute);font-size:13px;margin:8px 0 0;text-align:center">Tap the exact spot for any dart. The target is outlined.</p>`:''}</div>
+  <div class="players">${playerCards(r,false)}</div>
+  ${S.ui.fix?fixSheet(r):''}${r.winner!==null&&!S.ui.winDismissed?winSheet(r):''}`;
+}
+function tvView(){
+  const r=replay(),p=r.ps[r.cur],tg=targetOf(p.pos),pc=col(r.cur);
+  return `<div class="tvtop" style="--pc:${pc}"><div><h2>${esc(S.names[r.cur])}</h2>
+      <div class="meta">Round ${r.round} · dart ${Math.min(r.turn.length+1,3)} of 3 · ${ruleText()}</div>
+      <div class="tvchips">${turnChips(r)}</div></div>
+    <div class="num"><small>Aim for</small>${tg===25?'Bull':tg}</div></div>
+  <div class="tvrows">${playerCards(r,true)}</div>
+  <div class="tvbar">
+    ${r.winner===null&&r.turn.length<3?(tg===25?`<button class="btn" data-a="dart" data-n="25" data-m="1">Outer bull</button><button class="btn" data-a="dart" data-n="25" data-m="2">Bullseye</button>`:`<button class="btn" data-a="dart" data-n="${tg}" data-m="1">Single ${tg}</button><button class="btn" data-a="dart" data-n="${tg}" data-m="2">Double ${tg}</button><button class="btn" data-a="dart" data-n="${tg}" data-m="3">Treble ${tg}</button>`)+`<button class="btn" data-a="dart" data-n="0" data-m="0">Miss</button>`:''}
+    <button class="btn primary ${r.turn.length>=3?'pulse':''}" data-a="next" ${r.winner!==null?'disabled':''}>Next player</button>
+    <button class="btn" data-a="undo" ${S.log.length?'':'disabled'}>Undo</button>
+    <button class="btn" data-a="fix" ${lastDartIdx()>=0?'':'disabled'}>Fix</button>
+    <button class="btn" data-a="tv">Exit TV view</button></div>
+  ${S.ui.fix?fixSheet(r):''}${r.winner!==null&&!S.ui.winDismissed?winSheet(r):''}`;
+}
+function fixSheet(r){
+  const idx=lastDartIdx();if(idx<0)return '';
+  const ev=S.log[idx],pl=whoThrew(idx),pc=col(pl);
+  const m=posOf(ev.d);
+  const marks=m?[{x:m.x,y:m.y,c:pc,k:'×'}]:[];
+  const pad=S.ui.padNum;
+  let body;
+  if(S.ui.fixTab==='board'){
+    body=boardSVG('fix',null,marks)+`<p style="text-align:center;font-size:13px;margin:8px 0 0">Tap where the dart really landed.</p>`;
+  }else{
+    let nums='';for(let i=1;i<=20;i++)nums+=`<button class="btn" data-a="padnum" data-n="${i}" aria-pressed="${pad===i}">${i}</button>`;
+    nums+=`<button class="btn" data-a="padnum" data-n="25" aria-pressed="${pad===25}">Bull</button>`;
+    let rings='';
+    if(pad===25)rings=`<div class="ring3" style="grid-template-columns:1fr 1fr"><button class="btn" data-a="padring" data-m="1">Outer bull (25)</button><button class="btn" data-a="padring" data-m="2">Bullseye (50)</button></div>`;
+    else if(pad)rings=`<div class="ring3"><button class="btn" data-a="padring" data-m="1">Single ${pad}</button><button class="btn" data-a="padring" data-m="2">Double ${pad}</button><button class="btn" data-a="padring" data-m="3">Treble ${pad}</button></div>`;
+    body=`<div class="pad">${nums}</div>${rings}`;
+  }
+  return `<div class="veil" data-a="fixclose-bg"><div class="sheet" role="dialog" aria-modal="true" aria-label="Fix last dart">
+    <h2>Fix last dart</h2>
+    <p><b style="color:${pc}">${esc(S.names[pl])}</b>'s last dart was recorded as ${longLabel(ev.d)}.</p>
+    <div class="tabs"><button class="btn" data-a="fixtab" data-t="board" aria-pressed="${S.ui.fixTab==='board'}">Tap the board</button><button class="btn" data-a="fixtab" data-t="pad" aria-pressed="${S.ui.fixTab==='pad'}">Number pad</button></div>
+    ${body}
+    <div class="actions"><button class="btn" data-a="dart-fix" data-n="0" data-m="0">It was a miss</button><button class="btn" data-a="fixremove">Remove this dart</button><button class="btn ghost" data-a="fixclose">Cancel</button></div></div></div>`;
+}
+function winSheet(r){
+  const w=r.winner,pc=col(w);
+  return `<div class="veil win" style="--pc:${pc}"><div class="sheet" role="dialog" aria-modal="true" aria-label="Game over">
+    <p style="margin:0;letter-spacing:.14em;text-transform:uppercase;font-size:13px;font-weight:700">Around the world</p>
+    <h2>${esc(S.names[w])} wins</h2>
+    <div class="sub">${r.ps[w].darts} darts, ${r.ps[w].hits} hits</div>
+    <div class="actions"><button class="btn primary" data-a="rematch">Rematch</button><button class="btn" data-a="fix">Fix last dart</button></div>
+    <div class="actions"><button class="btn ghost" data-a="windismiss">See final board</button><button class="btn ghost" data-a="quitnow">New setup</button></div></div></div>`;
+}
+
+/* ---------- render, actions ---------- */
+function render(){
+  const y=window.scrollY;
+  document.body.classList.toggle('tv',S.screen==='game'&&S.ui.tv);
+  $app.innerHTML=S.screen==='setup'?setupView():(S.ui.tv?tvView():gameView());
+  window.scrollTo(0,y);
+  try{window.claude?.hot?.snapshot?.(()=>S)}catch(e){}
+}
+let toastT;
+function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),2200)}
+function saveNames(){try{localStorage.setItem('atw-names',JSON.stringify(S.names))}catch(e){}}
+function fixApply(d){
+  const idx=lastDartIdx();if(idx<0)return;
+  S.log[idx]={t:'d',d};
+  emit('fix',idx,d);
+  S.ui.fix=false;S.ui.padNum=null;S.ui.winDismissed=false;
+  commit();
+}
+function act(a,ds){
+  const n=S.names.length;
+  switch(a){
+    case 'count+':if(n<6){S.names.push('Player '+(n+1));saveNames()}break;
+    case 'count-':if(n>1){S.names.pop();saveNames()}break;
+    case 'up':{const i=+ds.i;if(i>0){[S.names[i-1],S.names[i]]=[S.names[i],S.names[i-1]];saveNames()}break}
+    case 'down':{const i=+ds.i;if(i<n-1){[S.names[i+1],S.names[i]]=[S.names[i],S.names[i+1]];saveNames()}break}
+    case 'set':S.settings[ds.k]=ds.v;break;
+    case 'start':
+      S.names=S.names.map((x,i)=>x.trim()||'Player '+(i+1));saveNames();
+      S.screen='game';S.gameId++;S.log=[];S.ui=Object.assign(DEFAULTS().ui,{board:S.ui.board});break;
+    case 'dart':submitDart({num:+ds.n,mult:+ds.m});return;
+    case 'next':{const r=replay();if(r.winner===null){S.log.push({t:'n'});}break}
+    case 'undo':if(S.log.length){if(S.log[S.log.length-1].t==='d')emit('undo',S.log.length-1);S.log.pop();S.ui.winDismissed=false}break;
+    case 'fix':if(lastDartIdx()>=0){S.ui.fix=true;S.ui.fixTab='board';S.ui.padNum=null}break;
+    case 'fixclose':case 'fixclose-bg':S.ui.fix=false;S.ui.padNum=null;break;
+    case 'fixtab':S.ui.fixTab=ds.t;S.ui.padNum=null;break;
+    case 'padnum':S.ui.padNum=+ds.n;break;
+    case 'padring':fixApply({num:S.ui.padNum,mult:+ds.m});return;
+    case 'dart-fix':fixApply({num:+ds.n,mult:+ds.m});return;
+    case 'fixremove':{const idx=lastDartIdx();if(idx>=0){emit('remove',idx);S.log.splice(idx,1)}S.ui.fix=false;S.ui.winDismissed=false;commit();return}
+    case 'tv':S.ui.tv=!S.ui.tv;
+      try{if(S.ui.tv)document.documentElement.requestFullscreen?.().catch(()=>{});else if(document.fullscreenElement)document.exitFullscreen?.().catch(()=>{})}catch(e){}
+      break;
+    case 'cam':window.DartsCamera&&window.DartsCamera.open();return;
+    case 'boardtoggle':S.ui.board=!S.ui.board;break;
+    case 'quit':
+      if(S.ui.quitArmed){S.screen='setup';S.ui.quitArmed=false;S.ui.tv=false}
+      else{S.ui.quitArmed=true;setTimeout(()=>{if(S.ui.quitArmed){S.ui.quitArmed=false;render()}},3000)}
+      break;
+    case 'quitnow':S.screen='setup';S.ui.tv=false;S.ui.fix=false;break;
+    case 'rematch':S.names=S.names.slice(1).concat(S.names[0]);S.gameId++;S.log=[];S.ui.winDismissed=false;S.ui.fix=false;break;
+    case 'windismiss':S.ui.winDismissed=true;break;
+  }
+  if(a==='next'||a==='undo')S.ui.fix=false;
+  commit();
+}
+$app.addEventListener('click',e=>{
+  const bs=e.target.closest('svg[data-board]');
+  if(bs){
+    const d=dartFromPoint(bs,e);
+    if(!d){toast('Outside the scoring area. Use Miss for a miss.');return}
+    if(bs.dataset.board==='fix')fixApply(d);else submitDart(d);
+    return;
+  }
+  const t=e.target.closest('[data-a]');if(!t)return;
+  if(t.dataset.a==='fixclose-bg'&&e.target!==t)return; // only a tap on the dim background closes
+  act(t.dataset.a,t.dataset);
+});
+$app.addEventListener('input',e=>{
+  const i=e.target.dataset?.name;
+  if(i!==undefined){S.names[+i]=e.target.value;saveNames();try{window.claude?.hot?.snapshot?.(()=>S)}catch(err){}}
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.ui.fix){S.ui.fix=false;render()}});
+
+function start(data){
+  if(data&&data.screen){
+    const d=DEFAULTS();
+    S=Object.assign(d,data);S.ui=Object.assign(d.ui,data.ui||{});S.settings=Object.assign(d.settings,data.settings||{});
+  }else{
+    try{const nm=JSON.parse(localStorage.getItem('atw-names')||'null');if(Array.isArray(nm)&&nm.length>=1&&nm.length<=6)S.names=nm.map(String)}catch(e){}
+  }
+  render();
+}
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+</script>
+<script src="scoring.js?v=4"></script>
+<script src="vision.js?v=4"></script>
+<script src="zip.js?v=4"></script>
+<script src="sim.js?v=4"></script>
+<script src="camera.js?v=4"></script>
+</body>
+</html>

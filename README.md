@@ -1,0 +1,9 @@
+# Darts
+
+Personal project: free camera-scoring darts app with custom games.
+
+- `training/` detector training, scoring geometry, evaluation (Colab notebook `darts_phase1.ipynb`)
+- `web/` the game app (PWA, hosted on GitHub Pages) with camera scoring (`camera.js`). Try it on a desktop with `index.html?sim=1`.
+- Tests: `node web/test_scoring.js`, `node web/test_camera.js`, `python -m pytest training/tests`
+
+Training data: DeepDarts (McNally et al. 2021), CC BY 4.0. Never commit videos or session exports.
