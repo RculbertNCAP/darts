@@ -298,17 +298,23 @@
       if (sc > bs) { bs = sc; phi0 = ph; }
     }
     // which of the 10 red segments is 20: compare the number ring with the template
+    // numT: one template function or several (boards print numbers upright or facing the centre); best one wins
+    const temps = Array.isArray(numT) ? numT : numT ? [numT] : [];
     let cand = [];
     for (let k = 0; k < 10; k++) {
-      const phi = phi0 + 36 * k, m = ellipseMap(el, phi);
-      let n = 0, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
-      if (numT) for (let r = 176; r <= 216; r += 2) for (let i = 0; i < 720; i++) {
+      const phi = phi0 + 36 * k, m = ellipseMap(el, phi), gs = [], pts = [];
+      for (let r = 176; r <= 216; r += 2) for (let i = 0; i < 720; i++) {
         const a = i / 2 * Math.PI / 180, x = r * Math.sin(a), y = -r * Math.cos(a), p = m([x, y]);
-        const g = pixGray(img, p[0], p[1]), t = numT(x, y);
-        n++; sa += g; sb += t; saa += g * g; sbb += t * t; sab += g * t;
+        gs.push(pixGray(img, p[0], p[1])); pts.push([x, y]);
       }
-      const cov = sab / Math.max(n, 1) - sa * sb / Math.max(n * n, 1), den = Math.sqrt(Math.max(1e-9, (saa / n - (sa / n) ** 2) * (sbb / n - (sb / n) ** 2)));
-      cand.push({ phi, ncc: n ? cov / den : 0 });
+      let best = 0;
+      for (const T of temps) {
+        let n = gs.length, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
+        for (let j = 0; j < n; j++) { const g = gs[j], t = T(pts[j][0], pts[j][1]); sa += g; sb += t; saa += g * g; sbb += t * t; sab += g * t; }
+        const cov = sab / n - sa * sb / (n * n), den = Math.sqrt(Math.max(1e-9, (saa / n - (sa / n) ** 2) * (sbb / n - (sb / n) ** 2)));
+        best = Math.max(best, cov / den);
+      }
+      cand.push({ phi, ncc: best });
     }
     cand.sort((a, b) => b.ncc - a.ncc);
     const numConf = cand.length > 1 && cand[0].ncc > 0 ? (cand[0].ncc - cand[1].ncc) / cand[0].ncc : 0;
@@ -393,7 +399,8 @@
     const ends = pts.filter(p => p[2] >= bestP - 1.5);
     if (ends.length) tip = [ends.reduce((s, p) => s + p[0], 0) / ends.length, ends.reduce((s, p) => s + p[1], 0) / ends.length];
     const wTip = Math.min(wLo, wHi), wFl = Math.max(wLo, wHi);
-    const conf = Math.max(0, Math.min(1, 0.35 + 0.35 * (1 - wTip / Math.max(wFl, 1)) + 0.3 * Math.min(1, len / (3 * Math.max(wFl, 1)))));
+    if (len < 2 * wFl) return null; // not long and thin: a shadow, a hand or a light change, not a dart
+    const conf = Math.max(0, Math.min(1, 0.15 + 0.45 * (1 - wTip / Math.max(wFl, 1)) + 0.4 * Math.min(1, len / (3 * Math.max(wFl, 1)))));
     return { p: tip, conf, len: len * f, area: best.length, thr, wLo, wHi, pieces: used.size };
   }
 

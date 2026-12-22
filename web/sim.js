@@ -8,6 +8,7 @@
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const x = cv.getContext('2d');
   // board mm -> image: about 30 degrees to the side (x squashed), slight tilt and skew
+  const RADIAL = /[?&]radial=1/.test(location.search);
   const M = { a: 2.05, b: 0.12, c: 0.28, d: 2.3, e: 560, f: 700 };
   // ?sim=1&rot=90 turns the board on screen (phone on its side), in degrees clockwise
   const rot = +((location.search.match(/[?&]rot=(-?\d+)/) || [])[1] || 0) * Math.PI / 180;
@@ -37,7 +38,9 @@
     [15.9, 99, 107, 162, 170].forEach(r => { x.beginPath(); x.arc(0, 0, r, 0, 7); x.stroke(); });
     for (let i = 0; i < 20; i++) { const t = (i * 18 - 9) * Math.PI / 180; x.beginPath(); x.moveTo(15.9 * Math.sin(t), -15.9 * Math.cos(t)); x.lineTo(170 * Math.sin(t), -170 * Math.cos(t)); x.stroke(); }
     x.fillStyle = '#eee'; x.font = 'bold 22px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
-    for (let i = 0; i < 20; i++) { const t = i * 18 * Math.PI / 180; x.fillText(SEG[i], 196 * Math.sin(t), -196 * Math.cos(t)); }
+    for (let i = 0; i < 20; i++) { const t = i * 18 * Math.PI / 180; // ?radial=1: numbers face the centre, as on some boards
+      if (RADIAL) { x.save(); x.translate(196 * Math.sin(t), -196 * Math.cos(t)); x.rotate(t); x.fillText(SEG[i], 0, 0); x.restore(); }
+      else x.fillText(SEG[i], 196 * Math.sin(t), -196 * Math.cos(t)); }
     darts.forEach(([dx, dy]) => { // barrel up and to the right of the tip, flight at the end
       x.strokeStyle = '#9aa3ad'; x.lineWidth = 5; x.beginPath(); x.moveTo(dx, dy); x.lineTo(dx + 22, dy - 40); x.stroke();
       x.strokeStyle = '#333'; x.lineWidth = 3; x.beginPath(); x.moveTo(dx + 22, dy - 40); x.lineTo(dx + 34, dy - 62); x.stroke();

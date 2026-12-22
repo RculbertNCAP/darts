@@ -178,7 +178,7 @@ body.tv #app{max-width:none;padding:16px 3vw}
 .tvbar .btn{flex:1 1 90px;min-height:52px}
 </style>
 
-<script src="games.js?v=16"></script>
+<script src="games.js?v=18"></script>
 <script>
 /* ============================================================
    Darts games app, V2: game rules live in games.js (DartsGames)
@@ -192,7 +192,7 @@ body.tv #app{max-width:none;padding:16px 3vw}
 const SEG=[20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5];
 const COLORS=['#E69F00','#56B4E9','#009E73','#D55E00','#CC79A7','#F0E442'];
 const DEFAULTS=()=>({screen:'setup',gameId:0,game:'atw',opts:{},nums:null,names:['Player 1','Player 2'],log:[],
-  ui:{tv:false,fix:false,fixTab:'pad',fixIdx:null,padNum:null,padMult:1,winDismissed:false,board:true,quitArmed:false},fixed:[]});
+  ui:{tv:false,fix:false,fixTab:'pad',fixIdx:null,padNum:null,padMult:1,winDismissed:false,board:true,quitArmed:false},read:{}});
 let S=DEFAULTS();
 const $app=document.getElementById('app');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -216,7 +216,7 @@ function commit(){
 const LIVE='darts-live',HIST='darts-history';
 function saveLive(){
   try{
-    if(S.screen==='game')localStorage.setItem(LIVE,JSON.stringify({game:S.game,opts:S.opts,nums:S.nums,names:S.names,log:S.log,fixed:S.fixed,gameId:S.gameId,saved:Date.now()}));
+    if(S.screen==='game')localStorage.setItem(LIVE,JSON.stringify({game:S.game,opts:S.opts,nums:S.nums,names:S.names,log:S.log,read:S.read,gameId:S.gameId,saved:Date.now()}));
     else localStorage.removeItem(LIVE);
   }catch(e){}
 }
@@ -260,8 +260,8 @@ function emit(type,idx,d){gameListeners.forEach(f=>{try{f(type,idx,d)}catch(e){c
 window.DartsGame={
   submit:submitDart,
   next(){act('next',{})},
-  replace(idx,d){if(S.log[idx]&&S.log[idx].t==='d'){S.log[idx]={t:'d',d};S.ui.winDismissed=false;emit('fix',idx,d);commit()}},
-  state(){const r=replay();return {screen:S.screen,gameId:S.gameId,game:S.game,turns:r.turns,turnLen:r.closed?3:r.turn.length,winner:r.winner,cur:r.cur,name:S.names[r.cur]}},
+  replace(idx,d){if(S.log[idx]&&S.log[idx].t==='d'){noteRead(idx);S.log[idx]={t:'d',d};S.ui.winDismissed=false;emit('fix',idx,d);commit()}},
+  state(){const r=replay();return {screen:S.screen,gameId:S.gameId,game:S.game,noFill:S.game==='practice',turns:r.turns,turnLen:r.closed?3:r.turn.length,winner:r.winner,cur:r.cur,name:S.names[r.cur]}},
   onChange(f){gameListeners.push(f)},
 };
 
@@ -387,14 +387,16 @@ function topBar(r,tv){
     <button class="btn small" data-a="tv">${tv?'Exit TV view':'TV view'}</button>
     ${tv?'':`<button class="btn small ghost" data-a="quit">${S.ui.quitArmed?'Tap again to quit':'Quit'}</button>`}</div>`;
 }
+function noteRead(i){if(!(i in S.read)&&S.log[i]&&S.log[i].t==='d')S.read[i]={num:S.log[i].d.num,mult:S.log[i].d.mult}}
+function isFixed(i){const r=S.read[i],e=S.log[i];return !!(r&&e&&e.t==='d'&&(r.num!==e.d.num||r.mult!==e.d.mult))}
 function dartNo(idx){let n=0;for(let i=0;i<=idx;i++)if(S.log[i].t==='d')n++;return n}
 function reviewList(){ // Practice: every dart, newest first, tap to correct
   const items=[];let n=0;S.log.forEach((e,i)=>{if(e.t==='d'){n++;items.push({i,n,d:e.d})}});
-  const total=items.length,fixedN=S.fixed.filter(i=>S.log[i]&&S.log[i].t==='d').length;
+  const total=items.length,fixedN=items.filter(x=>isFixed(x.i)).length;
   const acc=total?Math.round((1-fixedN/total)*100):null;
   return `<div class="card review"><h2>Your darts</h2>
     <p class="revsum">${total?`${total} darts · ${fixedN} corrected · <b>camera right ${acc}%</b>`:'Throw a dart. Each one appears here: tap any dart to correct it.'}</p>
-    <div class="revlist">${items.reverse().map(x=>`<button class="revrow ${S.fixed.includes(x.i)?'fixed':''}" data-a="fixat" data-i="${x.i}"><span class="no">#${x.n}</span><b>${shortLabel(x.d)}</b><span class="st">${S.fixed.includes(x.i)?'corrected':'tap to correct'}</span></button>`).join('')}</div></div>`;
+    <div class="revlist">${items.reverse().map(x=>`<button class="revrow ${isFixed(x.i)?'fixed':''}" data-a="fixat" data-i="${x.i}"><span class="no">#${x.n}</span><b>${shortLabel(x.d)}</b><span class="st">${isFixed(x.i)?'corrected':'tap to correct'}</span></button>`).join('')}</div></div>`;
 }
 function gameView(){
   const r=replay(),pc=col(r.cur),a=GM().aim(r.st,r.cur,r.turn.length);
@@ -405,7 +407,7 @@ function gameView(){
     ${a.sub?`<div class="rule sub">${esc(a.sub)}</div>`:''}
     <div class="rule" style="color:var(--mute);font-size:14px">${esc(ruleText())}</div>
     <div class="chips">${turnChips(r)}</div></div>
-  ${S.game==='practice'?'':quickButtons(r)}
+  ${quickButtons(r)}
   ${controlsBar(r)}
   ${S.game==='practice'?reviewList():''}
   <div class="boardwrap"><header><b style="font:800 18px var(--display);letter-spacing:.06em;text-transform:uppercase">Board</b><button class="btn small ghost" data-a="boardtoggle">${S.ui.board?'Hide':'Show'}</button></header>
@@ -485,7 +487,7 @@ function fixApply(d){
   const idx=fixTarget();if(idx<0)return;
   const old=S.log[idx].d;
   S.log[idx]={t:'d',d};
-  if((old.num!==d.num||old.mult!==d.mult)&&!S.fixed.includes(idx))S.fixed.push(idx);
+  if(!(idx in S.read))S.read[idx]={num:old.num,mult:old.mult};
   emit('fix',idx,d);
   S.ui.fix=false;S.ui.fixIdx=null;S.ui.padNum=null;S.ui.winDismissed=false;
   commit();
@@ -506,17 +508,17 @@ function act(a,ds){
       S.names=S.names.map((x,i)=>x.trim()||'Player '+(i+1));saveNames();
       if(S.names.length<GM().min){toast(GM().name+' needs '+GM().min+' players.');return}
       S.nums=S.game==='killer'?DartsGames.GAMES.killer.deal(S.names.length):null;
-      S.screen='game';S.gameId=Date.now();S.log=[];S.fixed=[];S.ui=Object.assign(DEFAULTS().ui,{board:S.ui.board});break;
+      S.screen='game';S.gameId=Date.now();S.log=[];S.read={};S.ui=Object.assign(DEFAULTS().ui,{board:S.ui.board});break;
     case 'dart':submitDart({num:+ds.n,mult:+ds.m});return;
     case 'next':{const r=replay();if(r.winner===null){S.log.push({t:'n'});}break}
-    case 'undo':if(S.log.length){if(S.log[S.log.length-1].t==='d')emit('undo',S.log.length-1);S.log.pop();S.ui.winDismissed=false}break;
+    case 'undo':if(S.log.length){const i=S.log.length-1;if(S.log[i].t==='d')emit('undo',i);S.log.pop();delete S.read[i];S.ui.winDismissed=false}break;
     case 'fix':{const i=lastDartIdx();if(i>=0){S.ui.fix=true;S.ui.fixIdx=null;S.ui.fixTab='pad';S.ui.padNum=null;const d=S.log[i].d;S.ui.padMult=d.mult>=1&&d.mult<=3&&d.num<25?d.mult:1}break}
     case 'fixclose':case 'fixclose-bg':S.ui.fix=false;S.ui.fixIdx=null;S.ui.padNum=null;break;
     case 'fixtab':S.ui.fixTab=ds.t;S.ui.padNum=null;break;
     case 'padnum':fixApply({num:+ds.n,mult:S.ui.padMult});return;
     case 'padring':fixApply({num:S.ui.padNum,mult:+ds.m});return;
     case 'dart-fix':fixApply({num:+ds.n,mult:+ds.m});return;
-    case 'fixremove':{const idx=lastDartIdx();if(idx>=0){emit('remove',idx);S.log.splice(idx,1);S.fixed=S.fixed.filter(i=>i!==idx)}S.ui.fix=false;S.ui.fixIdx=null;S.ui.winDismissed=false;commit();return}
+    case 'fixremove':{const idx=lastDartIdx();if(idx>=0){emit('remove',idx);S.log.splice(idx,1);delete S.read[idx]}S.ui.fix=false;S.ui.fixIdx=null;S.ui.winDismissed=false;commit();return}
     case 'tv':S.ui.tv=!S.ui.tv;
       try{if(S.ui.tv)document.documentElement.requestFullscreen?.().catch(()=>{});else if(document.fullscreenElement)document.exitFullscreen?.().catch(()=>{})}catch(e){}
       break;
@@ -528,7 +530,7 @@ function act(a,ds){
       else{S.ui.quitArmed=true;setTimeout(()=>{if(S.ui.quitArmed){S.ui.quitArmed=false;render()}},3000)}
       break;
     case 'quitnow':S.screen='setup';S.ui.tv=false;S.ui.fix=false;break;
-    case 'rematch':S.names=S.names.slice(1).concat(S.names[0]);S.nums=S.game==='killer'?DartsGames.GAMES.killer.deal(S.names.length):null;S.gameId=Date.now();S.log=[];S.fixed=[];S.ui.winDismissed=false;S.ui.fix=false;break;
+    case 'rematch':S.names=S.names.slice(1).concat(S.names[0]);S.nums=S.game==='killer'?DartsGames.GAMES.killer.deal(S.names.length):null;S.gameId=Date.now();S.log=[];S.read={};S.ui.winDismissed=false;S.ui.fix=false;break;
     case 'windismiss':S.ui.winDismissed=true;break;
     case 'clearhist':if(S.ui.histArmed){try{localStorage.removeItem(HIST)}catch(e){}S.ui.histArmed=false}else{S.ui.histArmed=true;setTimeout(()=>{if(S.ui.histArmed){S.ui.histArmed=false;render()}},3000)}break;
   }
@@ -563,7 +565,7 @@ function start(data){
     // a game in progress comes back after a reload (phones drop background tabs)
     try{const lv=JSON.parse(localStorage.getItem(LIVE)||'null');
       if(lv&&DartsGames.GAMES[lv.game]&&Array.isArray(lv.log)&&Date.now()-lv.saved<12*3600e3){
-        Object.assign(S,{game:lv.game,opts:lv.opts||{},nums:lv.nums,names:lv.names,log:lv.log,fixed:Array.isArray(lv.fixed)?lv.fixed:[],gameId:lv.gameId,screen:'game'});
+        Object.assign(S,{game:lv.game,opts:lv.opts||{},nums:lv.nums,names:lv.names,log:lv.log,read:lv.read&&typeof lv.read==='object'?lv.read:{},gameId:lv.gameId,screen:'game'});
         if(replay().winner!==null)S.ui.winDismissed=true;
         setTimeout(()=>toast('Game restored.'),300);
       }}catch(e){}
@@ -572,12 +574,12 @@ function start(data){
 }
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
 </script>
-<script src="scoring.js?v=16"></script>
-<script src="vision.js?v=16"></script>
-<script src="zip.js?v=16"></script>
-<script src="sim.js?v=16"></script>
-<script src="testmode.js?v=16"></script>
-<script src="camera.js?v=16"></script>
+<script src="scoring.js?v=18"></script>
+<script src="vision.js?v=18"></script>
+<script src="zip.js?v=18"></script>
+<script src="sim.js?v=18"></script>
+<script src="testmode.js?v=18"></script>
+<script src="camera.js?v=18"></script>
 <script>if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(e=>console.warn('offline cache off',e));</script>
 </body>
 </html>

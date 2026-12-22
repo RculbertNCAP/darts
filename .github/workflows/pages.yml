@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Test scoring logic
-        run: node web/test_scoring.js && node web/test_camera.js && node web/test_games.js
+        run: node web/test_scoring.js && node web/test_camera.js && node web/test_games.js && node web/test_cloud.js
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:
