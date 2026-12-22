@@ -105,4 +105,29 @@ const assert = require('assert'), fs = require('fs');
   const v = new Set(tags.map(t => t.split('v=')[1])); assert.strictEqual(v.size, 1, 'one version for all scripts');
   assert(sw.includes("darts-v" + [...v][0] + "'"), 'sw cache name matches the script version');
 }
+
+// rotateCal: four quarter turns give back the same dots; one turn = board turned 90 degrees clockwise
+{
+  const S = require('./scoring.js');
+  const cal = V.defaultCal(1000, 800);
+  let c = cal; for (let k = 0; k < 4; k++) c = V.rotateCal(c);
+  assert.deepStrictEqual(c, cal);
+  const m = V.calModel(V.rotateCal(cal)), top = V.calModel(cal).toImage([0, -100]); // where 20 shows on screen
+  const b = m.toBoard(top); // after one turn, the spot where 20 was on screen is now the 11 side: board (-100, 0)
+  assert.ok(Math.abs(b[0] + 100) < 1e-6 && Math.abs(b[1]) < 1e-6, 'rotated calibration ' + b);
+}
+// rectify: straightened view samples the camera image through the calibration
+{
+  const w = 200, h = 160, data = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const o = (y * w + x) * 4; data[o] = x; data[o + 1] = y; data[o + 2] = 7; data[o + 3] = 255; }
+  // board mm -> image: x_img = 100 + x/2, y_img = 80 + y/2
+  const Hi = [0.5, 0, 100, 0, 0.5, 80, 0, 0, 1];
+  const out = V.rectify({ data, width: w, height: h }, Hi, 0, 0, 100, 20); // 10 mm per pixel
+  const px = (i, j) => [out[(j * 20 + i) * 4], out[(j * 20 + i) * 4 + 1]];
+  // output pixel (10, 10) centre = board (5, 5) mm -> image (102.5, 82.5) -> bilinear between pixel centres = 102, 82
+  assert.deepStrictEqual(px(10, 10), [102, 82]);
+  assert.deepStrictEqual(px(0, 0), [52, 32]);
+  const far = V.rectify({ data, width: w, height: h }, Hi, 0, 0, 1000, 4);
+  assert.strictEqual(far[0], 24, 'outside the image is dark');
+}
 console.log('Camera logic: all passed');

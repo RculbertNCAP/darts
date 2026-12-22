@@ -108,6 +108,34 @@
     const r = Math.min(w, h) * 0.32;
     return S.CAL_CANON.map(([x, y]) => [w / 2 + x / 170 * r, h / 2 + y / 170 * r]);
   }
+  // The four calibration points are 90 degrees apart, so turning the board a quarter turn on screen
+  // only changes which dot sits where: each dot takes the place of its neighbour.
+  // cal1..4 sit at 351, 171, 261, 81 degrees; one press = the picture turned 90 degrees clockwise.
+  function rotateCal(cal) { return [cal[3], cal[2], cal[0], cal[1]].map(p => [p[0], p[1]]); }
+
+  // Straightened view: an S x S picture of the board square centred on (cx, cy) mm with half-size R mm,
+  // 20 at the top, sampled from the camera image through Hi (board mm -> image px), bilinear.
+  // src: {data, width, height} (ImageData). Returns RGBA bytes.
+  function rectify(src, Hi, cx, cy, R, S) {
+    const out = new Uint8ClampedArray(S * S * 4), w = src.width, h = src.height, d = src.data, st = 2 * R / S;
+    for (let j = 0; j < S; j++) {
+      const Y = cy - R + (j + 0.5) * st;
+      for (let i = 0; i < S; i++) {
+        const X = cx - R + (i + 0.5) * st, o = (j * S + i) * 4;
+        const ww = Hi[6] * X + Hi[7] * Y + Hi[8];
+        const u = (Hi[0] * X + Hi[1] * Y + Hi[2]) / ww - 0.5, v = (Hi[3] * X + Hi[4] * Y + Hi[5]) / ww - 0.5;
+        out[o + 3] = 255;
+        if (!(u >= 0 && v >= 0 && u < w - 1 && v < h - 1)) { out[o] = out[o + 1] = out[o + 2] = 24; continue; }
+        const x0 = u | 0, y0 = v | 0, fx = u - x0, fy = v - y0, a = (y0 * w + x0) * 4, b = a + w * 4;
+        for (let c = 0; c < 3; c++) {
+          const top = d[a + c] + (d[a + 4 + c] - d[a + c]) * fx, bot = d[b + c] + (d[b + 4 + c] - d[b + c]) * fx;
+          out[o + c] = top + (bot - top) * fy;
+        }
+      }
+    }
+    return out;
+  }
+
   // Square crop around the board, sized like the DeepDarts training crops
   // (outer double ring about 0.74 of the crop width).
   function boardCrop(cm) {
@@ -166,6 +194,6 @@
     return best;
   }
 
-  const api = { TRACK, createTracker, changedFrac, changeBox, mean, patchShift, median, invert3, calModel, defaultCal, boardCrop, decodeYolo, nmsPoints, pickCal, alternatives, newDart };
+  const api = { TRACK, createTracker, changedFrac, changeBox, mean, patchShift, median, invert3, calModel, defaultCal, rotateCal, rectify, boardCrop, decodeYolo, nmsPoints, pickCal, alternatives, newDart };
   if (typeof module !== 'undefined') module.exports = api; else root.DartsVision = api;
 })(typeof window !== 'undefined' ? window : globalThis);

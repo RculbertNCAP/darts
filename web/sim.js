@@ -9,6 +9,10 @@
   const x = cv.getContext('2d');
   // board mm -> image: about 30 degrees to the side (x squashed), slight tilt and skew
   const M = { a: 2.05, b: 0.12, c: 0.28, d: 2.3, e: 560, f: 700 };
+  // ?sim=1&rot=90 turns the board on screen (phone on its side), in degrees clockwise
+  const rot = +((location.search.match(/[?&]rot=(-?\d+)/) || [])[1] || 0) * Math.PI / 180;
+  if (rot) { const co = Math.cos(rot), si = Math.sin(rot), a = M.a, b = M.b, c = M.c, d = M.d;
+    M.a = a * co + c * si; M.c = -a * si + c * co; M.b = b * co + d * si; M.d = -b * si + d * co; }
   const darts = []; let bump = [0, 0], dirty = true;
   const wall = document.createElement('canvas'); wall.width = W; wall.height = H;
   (function () { const w = wall.getContext('2d'); w.fillStyle = '#5b5148'; w.fillRect(0, 0, W, H); let s = 7; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;

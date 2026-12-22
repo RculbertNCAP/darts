@@ -37,6 +37,7 @@
     model: null, modelName: null, ep: null, modelErr: null,
     session: null, shotN: 0, index: new Map(), last: null,
     driftRef: null, drift: null, lastDriftT: 0, drag: null, wake: null, raf: 0, zoomOut: false,
+    straight: localStorage.getItem('darts-straight') !== '0', // tap on a straightened board (20 at the top)
   };
   const newTurn = () => ({ id: ++C.turnN, darts: [], turnsAt: null, shots: [] });
 
@@ -142,7 +143,7 @@
 
   function drawBoard(t, alpha) {
     if (!C.cm) return;
-    const P = p => toCanvas(t, C.cm.toImage(p));
+    const P = t.board || (p => toCanvas(t, C.cm.toImage(p)));
     vctx.save(); vctx.strokeStyle = `rgba(80,220,255,${alpha})`; vctx.lineWidth = 1.4;
     [6.35, 15.9, 99, 107, 162, 170].forEach(r => {
       vctx.beginPath();
@@ -176,6 +177,14 @@
     } else if (C.mode === 'watch') {
       drawBoard(t, 0.35);
       (C.turn ? C.turn.shots : []).forEach((s, k) => dot(toCanvas(t, [s.img.x, s.img.y]), 7, s.flagged ? '#f0b429' : '#3fb27f', s.final.label));
+    } else if (C.mode === 'tap' && C.straight && C.tapItem && C.tapItem.rect) {
+      const r = rectXf();
+      vctx.fillStyle = '#000'; vctx.fillRect(0, 0, view.width, view.height);
+      vctx.drawImage(r.r.cv, r.ox, r.oy, r.r.S * r.k, r.r.S * r.k);
+      vctx.save(); vctx.beginPath(); vctx.rect(r.ox, r.oy, r.r.S * r.k, r.r.S * r.k); vctx.clip();
+      drawBoard(r, 0.3);
+      (C.turn ? C.turn.shots : []).forEach(s => { if (s.board) dot(r.board([s.board.x, s.board.y]), 6, '#3fb27f', s.final.label); });
+      vctx.restore();
     } else if (C.mode === 'tap') {
       drawBoard(t, 0.25);
     }
@@ -193,6 +202,20 @@
     vctx.strokeStyle = '#ff5a4f'; vctx.lineWidth = 1.5;
     vctx.beginPath(); vctx.moveTo(8 + s / 2, 8); vctx.lineTo(8 + s / 2, 8 + s); vctx.moveTo(8, 8 + s / 2); vctx.lineTo(8 + s, 8 + s / 2); vctx.stroke();
     vctx.restore(); vctx.strokeStyle = '#fff'; vctx.strokeRect(8, 8, s, s);
+  }
+  /* ---------------- straightened tap view ---------------- */
+  function buildRect(it) {
+    if (!it.src) it.src = it.frame.getContext('2d').getImageData(0, 0, C.vw, C.vh);
+    const S = 640, R = C.zoomOut ? 215 : it.zr, c = C.zoomOut ? [0, 0] : it.zc;
+    const cv = document.createElement('canvas'); cv.width = cv.height = S;
+    cv.getContext('2d').putImageData(new ImageData(V.rectify(it.src, C.cm.Hi, c[0], c[1], R, S), S, S), 0, 0);
+    it.rect = { cv, cx: c[0], cy: c[1], R, S };
+  }
+  function rectXf() { // board mm <-> canvas px for the straightened view
+    const r = C.tapItem.rect, k = Math.min(view.width, view.height) / r.S;
+    const ox = (view.width - r.S * k) / 2, oy = (view.height - r.S * k) / 2, sc = r.S * k / (2 * r.R);
+    return { r, k, ox, oy, board: p => [ox + (p[0] - r.cx + r.R) * sc, oy + (p[1] - r.cy + r.R) * sc],
+      fromCanvas: q => [(q[0] - ox) / sc + r.cx - r.R, (q[1] - oy) / sc + r.cy - r.R] };
   }
   function kick() { if (C.open && !C.raf) C.raf = requestAnimationFrame(frame); }
 
@@ -401,6 +424,14 @@
       s = Math.min(cr.side, Math.max(cr.side * 0.3, s));
       const cx = b ? b.x + b.w / 2 : cr.x + cr.side / 2, cy = b ? b.y + b.h / 2 : cr.y + cr.side / 2;
       C.tapItem.zoom = { x: cx - s / 2, y: cy - s / 2, w: s, h: s };
+      // the same area in board mm for the straightened view
+      const zc = C.cm.toBoard([cx, cy]);
+      let ext = 0;
+      if (b) [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]].forEach(q => { const m = C.cm.toBoard(q); ext = Math.max(ext, Math.abs(m[0] - zc[0]), Math.abs(m[1] - zc[1])); });
+      const far = Math.hypot(zc[0], zc[1]) > 230;
+      C.tapItem.zc = b && !far ? zc : [0, 0];
+      C.tapItem.zr = b && !far ? Math.min(110, Math.max(45, ext * 1.3)) : 215;
+      try { buildRect(C.tapItem); } catch (e) { C.tapItem.rect = null; }
       setMode('tap');
       if (!C.open) { openPanel(); }
     } else {
@@ -599,12 +630,12 @@
       h += `<p><b>Set up the phone</b></p><ul><li>Tripod at bullseye height, 0.6 to 1.0 m from the board.</li><li>25 to 35 degrees to the side of straight-on, portrait, 1x lens.</li><li>Whole board and number ring in view, good even light.</li></ul>
         <div class="row"><button class="btn primary" data-c="start">Start camera</button></div>`;
     } else if (C.mode === 'calibrate') {
-      h += `<p><b>Calibrate.</b> Drag the four dots to where the outer edge of the double ring meets the wires at <b>5|20</b>, <b>17|3</b>, <b>8|11</b> and <b>13|6</b>. The blue rings should sit on the board's wires. Pull all darts out, then tap Done.</p>
-        <div class="row">${C.model ? '<button class="btn" data-c="auto">Auto place</button>' : ''}<button class="btn" data-c="reset">Reset dots</button><button class="btn primary" data-c="done">Board empty: Done</button></div>`;
+      h += `<p><b>Calibrate.</b> Drag the four dots to where the outer edge of the double ring meets the wires at <b>5|20</b>, <b>17|3</b>, <b>8|11</b> and <b>13|6</b>. The blue rings should sit on the board's wires. Phone on its side? Tap <b>Rotate dots</b> until the blue numbers roughly match the board's, then fine-tune. Pull all darts out, then tap Done.</p>
+        <div class="row">${C.model ? '<button class="btn" data-c="auto">Auto place</button>' : ''}<button class="btn" data-c="rot">Rotate dots</button><button class="btn" data-c="reset">Reset dots</button><button class="btn primary" data-c="done">Board empty: Done</button></div>`;
     } else if (C.mode === 'tap') {
       const left = C.pending.length;
       h += `<p><b>Tap the tip of the new dart</b>, where it enters the board.${left ? ` ${left} more waiting.` : ''}</p>
-        <div class="row"><button class="btn" data-c="tapmiss">Missed the board</button><button class="btn" data-c="tapnone">Not a dart</button><button class="btn ghost" data-c="zoom">${C.zoomOut ? 'Zoom in' : 'Zoom out'}</button></div>`;
+        <div class="row"><button class="btn" data-c="tapmiss">Missed the board</button><button class="btn" data-c="tapnone">Not a dart</button><button class="btn ghost" data-c="zoom">${C.zoomOut ? 'Zoom in' : 'Zoom out'}</button><button class="btn ghost" data-c="straight">${C.straight ? 'Camera view' : 'Straight view'}</button></div>`;
     } else {
       const last = C.last;
       if (last && last.alts && last.alts.length > 1 && !last.shot.removed) {
@@ -635,7 +666,9 @@
     else if (c === 'model') modelInput.click();
     else if (c === 'export') exportSession();
     else if (c === 'out') { if (C.tracker) C.tracker.reset(0); C.stable = C.empty = C.prev = grabRoi(); C.chain = C.chain.then(() => onCleared()); }
-    else if (c === 'zoom') { C.zoomOut = !C.zoomOut; renderCtl(); kick(); }
+    else if (c === 'zoom') { C.zoomOut = !C.zoomOut; if (C.tapItem && C.straight) { try { buildRect(C.tapItem); } catch (e) { } } renderCtl(); kick(); }
+    else if (c === 'straight') { C.straight = !C.straight; try { localStorage.setItem('darts-straight', C.straight ? '1' : '0'); } catch (e) { } if (C.tapItem && C.straight && !C.tapItem.rect) { try { buildRect(C.tapItem); } catch (e) { } } renderCtl(); kick(); }
+    else if (c === 'rot') { setCal(V.rotateCal(C.cal)); kick(); }
     else if (c === 'tapmiss') { const it = C.tapItem; submitShot(it, [0, 0], 'tap-miss', null); nextTap(); }
     else if (c === 'tapnone') { if (C.tracker) C.tracker.darts = Math.max(0, C.tracker.darts - 1); C.session.events.push({ t: Date.now(), type: 'not-a-dart' }); nextTap(); }
     else if (c === 'alt') {
@@ -668,7 +701,11 @@
   view.addEventListener('pointerup', e => {
     if (C.drag) { C.drag = null; kick(); return; }
     if (C.mode === 'tap' && C.tapItem) {
-      const p = fromEvent(e);
+      let p;
+      if (C.straight && C.tapItem.rect) { // straightened view: canvas -> board mm -> camera image
+        const b = view.getBoundingClientRect(), q = [(e.clientX - b.left) / b.width * view.width, (e.clientY - b.top) / b.height * view.height];
+        p = C.cm.toImage(rectXf().fromCanvas(q));
+      } else p = fromEvent(e);
       const it = C.tapItem; submitShot(it, p, 'tap', null); nextTap();
     }
   });
