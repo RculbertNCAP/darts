@@ -130,4 +130,42 @@ const assert = require('assert'), fs = require('fs');
   const far = V.rectify({ data, width: w, height: h }, Hi, 0, 0, 1000, 4);
   assert.strictEqual(far[0], 24, 'outside the image is dark');
 }
+
+// built-in board finder and tip finder on a synthetic camera picture
+{
+  const W = 900, H = 700, COL = { 0: [90, 82, 74], 1: [200, 54, 47], 2: [31, 138, 91], 3: [232, 220, 192], 4: [28, 31, 36] };
+  // true board -> image: angled, slightly tilted, mild perspective
+  const T = [1.35, 0.18, 455, -0.12, 1.55, 340, 0.0004, -0.0002, 1];
+  const Ti = V.invert3(T), apply = (h, p) => S.applyH(h, p);
+  const mark20 = (x, y) => { const r = Math.hypot(x, y), a = Math.atan2(x, -y) * 180 / Math.PI; return r > 186 && r < 206 && Math.abs(a) < 4; };
+  function render(dart) {
+    const img = { width: W, height: H, data: new Uint8ClampedArray(W * H * 4) };
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const q = apply(Ti, [x + 0.5, y + 0.5]), r = Math.hypot(q[0], q[1]);
+      let c = r > 225 ? COL[0] : COL[V.expectedClass(q[0], q[1])];
+      if (mark20(q[0], q[1])) c = [235, 235, 235]; // stand-in for the number 20
+      if (dart) { // barrel from the tip outwards (4 mm wide), flight (24 mm wide) at the end, drawn in board mm
+        const [tx, ty] = dart, dx = q[0] - tx, dy = q[1] - ty, along = (dx * 0.5 + dy * -0.866), across = Math.abs(dx * 0.866 + dy * 0.5);
+        // the shaft (40-75 mm) is invisible, as a dark shaft on a black segment is: the dart shows as two pieces
+        if (along >= 0 && along < 40 && across < 2) c = [170, 175, 182];
+        if (along >= 75 && along < 110 && across < 4 + (along - 75) * 0.35) c = [30, 110, 220];
+      }
+      const o = (y * W + x) * 4; img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = 255;
+    }
+    return img;
+  }
+  const empty = render(null);
+  const truth = S.CAL_CANON.map(c => apply(T, c));
+  const fb = V.findBoard(empty, (x, y) => mark20(x, y) ? 1 : 0);
+  assert.ok(fb.ok, 'board found: ' + fb.why);
+  const err = Math.max(...fb.cal.map((p, i) => Math.hypot(p[0] - truth[i][0], p[1] - truth[i][1])));
+  assert.ok(err < 3, 'calibration within 3 px, got ' + err.toFixed(2));
+  const cm = V.calModel(fb.cal), crop = V.boardCrop(cm);
+  for (const tipMm of [[0, -103], [57, 30], [-12, 160]]) {
+    const r = V.findTip(empty, render(tipMm), cm, crop);
+    assert.ok(r, 'tip found');
+    const mm = cm.toBoard(r.p), e = Math.hypot(mm[0] - tipMm[0], mm[1] - tipMm[1]);
+    assert.ok(e < 3, `tip within 3 mm at ${tipMm}, got ${e.toFixed(2)} (conf ${r.conf.toFixed(2)})`);
+  }
+}
 console.log('Camera logic: all passed');

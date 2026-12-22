@@ -17,12 +17,12 @@
   'use strict';
   const S = window.DartsScoring, V = window.DartsVision, Z = window.DartsZip;
   const CFG = {
-    roi: 128, thr: 22, tick: 125, flagMm: 2, flagConf: 0.5, cropMax: 1024, jpegQ: 0.85,
+    roi: 128, thr: 22, tick: 125, flagMm: 2, flagConf: 0.5, autoMinConf: 0.45, cropMax: 1024, jpegQ: 0.85,
     keepEvery: 5, driftPx: 4, driftEveryMs: 4000, inSize: 800,
     ort: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/',
   };
   const CAL_NAMES = ['5|20', '17|3', '8|11', '13|6'];
-  const VERSION = 'camera V1';
+  const VERSION = 'camera V2';
   // where darts go: the developer test run while it is open, otherwise the game
   const game = () => (window.DartsTest && window.DartsTest.active) ? window.DartsTest : window.DartsGame;
   const say = m => (window.toast ? window.toast(m) : console.log(m));
@@ -38,6 +38,7 @@
     session: null, shotN: 0, index: new Map(), last: null,
     driftRef: null, drift: null, lastDriftT: 0, drag: null, wake: null, raf: 0, zoomOut: false,
     straight: localStorage.getItem('darts-straight') !== '0', // tap on a straightened board (20 at the top)
+    beforeFrame: null, found: null, finding: false, // built-in scorer: full frame before the next dart; last board-finder result
   };
   const newTurn = () => ({ id: ++C.turnN, darts: [], turnsAt: null, shots: [] });
 
@@ -232,11 +233,36 @@
   async function calDone() {
     C.tracker = V.createTracker(); C.turn = newTurn();
     C.empty = C.stable = C.prev = grabRoi();
-    C.lastAfter = await cropBlob(C.video);
+    C.lastAfter = await cropBlob(C.video); C.beforeFrame = snapshot();
     captureDriftRef(); C.drift = null; saveCal();
     C.session.cals.push({ t: Date.now(), cal: C.cal.map(p => p.map(r1)), crop: Object.assign({}, C.crop) });
     saveSessionMeta();
     setMode('watch'); say('Calibrated. Throw when ready.');
+  }
+  // number ring template (board mm), drawn once: white numbers on black, upright, 20 at the top
+  let numImg = null;
+  function numT(x, y) {
+    if (!numImg) {
+      const n = 460, cv = document.createElement('canvas'); cv.width = cv.height = n; const g = cv.getContext('2d');
+      g.fillStyle = '#000'; g.fillRect(0, 0, n, n); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = 'bold 24px Arial, Helvetica, sans-serif';
+      for (let i = 0; i < 20; i++) { const a = i * 18 * Math.PI / 180; g.fillText(String(S.SEG[i]), n / 2 + 196 * Math.sin(a), n / 2 - 196 * Math.cos(a)); }
+      numImg = g.getImageData(0, 0, n, n);
+    }
+    const xi = (x + 230) | 0, yi = (y + 230) | 0;
+    return xi < 0 || yi < 0 || xi >= 460 || yi >= 460 ? 0 : numImg.data[(yi * 460 + xi) * 4] / 255;
+  }
+  async function findBoardNow() {
+    if (!C.video || C.mode !== 'calibrate' || C.finding) return;
+    C.finding = true; C.found = null; renderCtl();
+    await new Promise(r => setTimeout(r, 30));
+    try {
+      const r = V.findBoard(snapshot().getContext('2d').getImageData(0, 0, C.vw, C.vh), numT);
+      C.found = r;
+      if (r.cal) setCal(r.cal);
+      C.session && C.session.events.push({ t: Date.now(), type: 'find-board', ok: r.ok, fit: r.fit && Math.round(r.fit * 1000) / 1000, numConf: r.numConf && Math.round(r.numConf * 1000) / 1000 });
+    } catch (e) { C.found = { ok: false, why: e.message }; }
+    C.finding = false; renderCtl(); kick();
   }
   async function autoCal() {
     if (!C.model) return;
@@ -372,13 +398,14 @@
       if (e === 'dart') {
         const box = V.changeBox(cur, C.stable, CFG.roi, CFG.roi, CFG.thr, gS);
         C.stable = cur; const diag = Object.assign({}, C.diag);
-        const item = { frame: snapshot(), box: roiBoxToVideo(box), diag, t: Date.now() };
+        const item = { frame: snapshot(), box: roiBoxToVideo(box), diag, t: Date.now(), beforeFrame: C.beforeFrame };
+        C.beforeFrame = item.frame;
         C.chain = C.chain.then(() => onDart(item)).catch(err => console.error(err));
       } else if (e === 'rebase') { // something changed for good (light, an object): take it as the new normal
-        C.stable = cur; if (C.tracker.darts === 0) C.empty = cur;
+        C.stable = cur; if (C.tracker.darts === 0) C.empty = cur; C.beforeFrame = snapshot();
         C.session && C.session.events.push({ t: Date.now(), type: 'rebase', darts: C.tracker.darts, diag: Object.assign({}, C.diag) });
       } else if (e === 'cleared') {
-        C.stable = cur; C.empty = cur;
+        C.stable = cur; C.empty = cur; C.beforeFrame = snapshot();
         C.chain = C.chain.then(() => onCleared()).catch(err => console.error(err));
       }
     }
@@ -403,6 +430,17 @@
         const nd = V.newDart(cands, C.turn.darts);
         if (nd) { submitShot(item, nd.img, 'model', nd.conf); return; }
       } catch (e) { C.modelErr = e.message; console.warn(e); }
+    }
+    if (!C.model && item.beforeFrame) { // built-in scorer: find the new dart's tip from the before/after frames
+      try {
+        const t0 = performance.now();
+        const px = cv => cv.getContext('2d').getImageData(0, 0, C.vw, C.vh);
+        const r = V.findTip(px(item.beforeFrame), px(item.frame), C.cm, C.crop);
+        if (r && r.conf >= CFG.autoMinConf) {
+          item.det = { dets: [{ cls: 'dart', conf: r.conf, ix: r.p[0], iy: r.p[1] }], ms: Math.round(performance.now() - t0) };
+          submitShot(item, r.p, 'auto', r.conf); return;
+        }
+      } catch (e) { console.warn(e); }
     }
     C.pending.push(item);
     if (C.mode !== 'tap') nextTap();
@@ -443,7 +481,7 @@
     const mm = C.cm.toBoard(imgPt), s = S.locate(mm[0], mm[1]);
     const miss = source === 'tap-miss';
     const d = miss ? { num: 0, mult: 0 } : { num: s.num, mult: s.mult, x: r1(mm[0]), y: r1(mm[1]) };
-    const flagged = source === 'model' && (s.margin < CFG.flagMm || conf < CFG.flagConf);
+    const flagged = (source === 'model' || source === 'auto') && (s.margin < CFG.flagMm || conf < CFG.flagConf);
     const alts = flagged ? V.alternatives(mm[0], mm[1], 3).slice(0, 4) : null;
     const g = game(), st = g ? g.state() : null;
     if (st && st.screen === 'game' && C.turn.turnsAt === null) C.turn.turnsAt = st.turns;
@@ -581,6 +619,7 @@
       setCal(loadCal() || V.defaultCal(C.vw, C.vh));
       clearInterval(C.timer); C.timer = setInterval(tick, CFG.tick);
       setMode('calibrate');
+      setTimeout(findBoardNow, 900); // let exposure settle
       if (!C.model) { const m = await kvGet('model'); if (m && m.buf) initModel(m.buf, m.name).then(renderCtl).catch(e => { C.modelErr = e.message; renderCtl(); }); }
     } catch (e) {
       say(e.name === 'NotAllowedError' ? 'Camera permission was refused. Allow it in the browser settings.' : 'Camera failed: ' + e.message);
@@ -620,8 +659,8 @@
   }
   function modelLine() {
     if (C.model) return `Model <b>${esc(C.modelName)}</b> on ${C.ep}. Darts score themselves; near-wire darts ask for one tap.`;
-    if (C.modelErr) return `Model error: ${esc(C.modelErr)}. Tap mode is on: tap each dart's tip.`;
-    return 'No model loaded. Tap mode: the camera spots each dart, you tap its tip once.';
+    if (C.modelErr) return `Model error: ${esc(C.modelErr)}. The built-in scorer is on.`;
+    return 'Built-in scorer: darts score themselves. Near-wire darts ask you to pick; if a dart can\'t be found you tap it.';
   }
   function renderCtl() {
     let h = '';
@@ -630,8 +669,13 @@
       h += `<p><b>Set up the phone</b></p><ul><li>Tripod at bullseye height, 0.6 to 1.0 m from the board.</li><li>25 to 35 degrees to the side of straight-on, portrait, 1x lens.</li><li>Whole board and number ring in view, good even light.</li></ul>
         <div class="row"><button class="btn primary" data-c="start">Start camera</button></div>`;
     } else if (C.mode === 'calibrate') {
-      h += `<p><b>Calibrate.</b> Drag the four dots to where the outer edge of the double ring meets the wires at <b>5|20</b>, <b>17|3</b>, <b>8|11</b> and <b>13|6</b>. The blue rings should sit on the board's wires. Phone on its side? Tap <b>Rotate dots</b> until the blue numbers roughly match the board's, then fine-tune. Pull all darts out, then tap Done.</p>
-        <div class="row">${C.model ? '<button class="btn" data-c="auto">Auto place</button>' : ''}<button class="btn" data-c="rot">Rotate dots</button><button class="btn" data-c="reset">Reset dots</button><button class="btn primary" data-c="done">Board empty: Done</button></div>`;
+      const f = C.found;
+      if (C.finding) h += `<p><b>Finding your board…</b></p>`;
+      else if (f && f.ok) h += `<p><b>Board found.</b> The blue lines should sit on your board's wires, with the blue 20 on your 20. Pull your darts out and tap Start.</p>`;
+      else if (f) h += `<p><b>Couldn't find the board</b> (${esc(f.why)}). Get the whole board in view with even light, then tap Find board. Or drag the 4 dots onto the outer double wire at 5|20, 17|3, 8|11 and 13|6.</p>`;
+      else h += `<p><b>Point the camera at the board.</b></p>`;
+      h += `<div class="row"><button class="btn primary" data-c="done" ${C.finding ? 'disabled' : ''}>Start scoring</button><button class="btn" data-c="find" ${C.finding ? 'disabled' : ''}>Find board</button></div>
+        <details style="margin-top:8px"><summary style="color:var(--mute,#93a0b2)">Adjust by hand</summary><p>Drag a dot to move it. Rotate turns all four a quarter turn.</p><div class="row">${C.model ? '<button class="btn" data-c="auto">Model place</button>' : ''}<button class="btn" data-c="rot">Rotate dots</button><button class="btn" data-c="reset">Reset dots</button></div></details>`;
     } else if (C.mode === 'tap') {
       const left = C.pending.length;
       h += `<p><b>Tap the tip of the new dart</b>, where it enters the board.${left ? ` ${left} more waiting.` : ''}</p>
@@ -660,7 +704,7 @@
     else if (c === 'done') calDone();
     else if (c === 'auto') autoCal();
     else if (c === 'reset') { setCal(V.defaultCal(C.vw, C.vh)); kick(); }
-    else if (c === 'recal') { C.drift = null; setMode('calibrate'); }
+    else if (c === 'recal') { C.drift = null; C.found = null; setMode('calibrate'); setTimeout(findBoardNow, 300); }
     else if (c === 'realign') realign();
     else if (c === 'nodrift') { C.drift = null; captureDriftRef(); renderCtl(); }
     else if (c === 'model') modelInput.click();
@@ -668,6 +712,7 @@
     else if (c === 'out') { if (C.tracker) C.tracker.reset(0); C.stable = C.empty = C.prev = grabRoi(); C.chain = C.chain.then(() => onCleared()); }
     else if (c === 'zoom') { C.zoomOut = !C.zoomOut; if (C.tapItem && C.straight) { try { buildRect(C.tapItem); } catch (e) { } } renderCtl(); kick(); }
     else if (c === 'straight') { C.straight = !C.straight; try { localStorage.setItem('darts-straight', C.straight ? '1' : '0'); } catch (e) { } if (C.tapItem && C.straight && !C.tapItem.rect) { try { buildRect(C.tapItem); } catch (e) { } } renderCtl(); kick(); }
+    else if (c === 'find') findBoardNow();
     else if (c === 'rot') { setCal(V.rotateCal(C.cal)); kick(); }
     else if (c === 'tapmiss') { const it = C.tapItem; submitShot(it, [0, 0], 'tap-miss', null); nextTap(); }
     else if (c === 'tapnone') { if (C.tracker) C.tracker.darts = Math.max(0, C.tracker.darts - 1); C.session.events.push({ t: Date.now(), type: 'not-a-dart' }); nextTap(); }
