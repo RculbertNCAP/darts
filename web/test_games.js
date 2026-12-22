@@ -75,6 +75,12 @@ const run = (id, n, opt, log) => G.replay(id, n, Object.assign(G.defaults(id), o
   assert.strictEqual(r.cur, 1, 'the knocked-out player is skipped');
   r = run('bobs27', 2, {}, log.concat([D(0, 0), N])); assert.strictEqual(r.cur, 1);
 }
+// Practice: no winner, counts darts and points
+{
+  const r = run('practice', 1, {}, [D(20, 3), D(0, 0), D(25, 2), N, D(1, 1)]);
+  assert.strictEqual(r.winner, null); assert.strictEqual(r.st.ps[0].darts, 4); assert.strictEqual(r.st.ps[0].score, 111);
+  assert.strictEqual(G.GAMES.practice.aim(r.st, 0).big, 'S1');
+}
 // every game has the pieces the app uses
 G.ORDER.forEach(id => { const g = G.GAMES[id]; ['init', 'dart', 'winner', 'aim', 'rule', 'card', 'quick', 'target', 'winLine'].forEach(k => assert.strictEqual(typeof g[k], 'function', id + '.' + k)); });
 console.log('Games: all passed');

@@ -299,8 +299,25 @@
     winLine: (st, i) => `${st.ps[i].score} points, ${st.ps[i].hits} doubles`,
   };
 
-  const GAMES = { atw, x01, cricket, killer, shanghai, halveit, bobs27: bobs };
-  const ORDER = ['atw', 'x01', 'cricket', 'killer', 'shanghai', 'halveit', 'bobs27'];
+  /* ---------------- practice: throw freely, check every dart the camera read ---------------- */
+  const lbl = d => d.num === 0 ? 'Miss' : d.num === 25 ? (d.mult === 2 ? 'Bull' : '25') : 'SDT'[d.mult - 1] + d.num;
+  const practice = {
+    id: 'practice', name: 'Practice', min: 1,
+    blurb: 'Throw freely. Every dart is listed so you can check what the camera read and correct it with two taps.',
+    options: [],
+    init: n => ({ ps: Array.from({ length: n }, () => ({ darts: 0, score: 0, last: null })) }),
+    dart(st, cur, d) { const p = st.ps[cur]; p.darts++; p.score += val(d); p.last = d; return { good: d.num > 0 }; },
+    winner: () => null,
+    aim: (st, cur) => { const p = st.ps[cur]; return { small: p.last ? 'Last dart' : 'Throw when ready', big: p.last ? lbl(p.last) : '–', sub: `${p.darts} darts · ${p.score} points` }; },
+    target: () => null,
+    rule: () => 'Free throwing: check and correct each dart below',
+    card: (st, i) => { const p = st.ps[i]; return { line: `${p.darts} darts`, html: `<div class="bigscore">${p.score}</div>` }; },
+    quick: () => [],
+    winLine: (st, i) => `${st.ps[i].darts} darts`,
+  };
+
+  const GAMES = { practice, atw, x01, cricket, killer, shanghai, halveit, bobs27: bobs };
+  const ORDER = ['practice', 'atw', 'x01', 'cricket', 'killer', 'shanghai', 'halveit', 'bobs27'];
   function defaults(id) { const o = {}; GAMES[id].options.forEach(x => o[x.key] = x.def); return o; }
 
   function replay(id, n, opt, log) {
